@@ -48,23 +48,25 @@ export function parseLogLine(rawInput, source = 'stdout') {
     }
 }
 
-export function createRunState() {
-    return {
+export function createRunState(accounts = []) {
+    const state = {
         mode: 'tasks',
         version: null,
         clusters: null,
-        accountsTotal: null,
+        accountsTotal: accounts.length || null,
         currentEmail: null,
         userToEmail: {}, // log "user" (email localpart) -> full email, for attributing live lines
         lastPointUpdateAt: null,
         pointEventTotals: {}, // account/platform activity totals, for cumulative completion logs
         totals: null, // { collected, oldTotal, newTotal, runtimeMinutes, accountsProcessed }
-        order: [], // emails in the order they started
+        order: [], // configured execution order, including accounts not started yet
         accounts: {}, // email -> account summary
         errors: [], // recent error/warn messages { ts, level, title, message }
         finished: false,
         pendingDelay: null // { seconds, nextEmail, sinceTs } while waiting between accounts/workers
     }
+    for (const { email } of accounts) ensureAccount(state, email).started = false
+    return state
 }
 
 function ensureAccount(state, email) {
@@ -72,6 +74,7 @@ function ensureAccount(state, email) {
     if (!state.accounts[email]) {
         state.accounts[email] = {
             email,
+            started: true,
             geoLocale: null,
             locale: null,
             cachedRegion: null,
@@ -443,6 +446,7 @@ export function applyLogToRunState(state, entry) {
             const acc = ensureAccount(state, ff[1] || ff[2])
             if (acc) {
                 acc.error = msg
+                acc.started = true
                 acc.success = acc.success === true ? true : false
             }
         }
@@ -462,7 +466,7 @@ export function applyLogToRunState(state, entry) {
             state.mode = 'login'
             state.accountsTotal = 1
             state.currentEmail = email
-            ensureAccount(state, email)
+            ensureAccount(state, email).started = true
             if (entry.user) state.userToEmail[entry.user] = email
             return 'login-start'
         }
@@ -492,6 +496,7 @@ export function applyLogToRunState(state, entry) {
             if ((m = msg.match(RE.accountStart))) {
                 const acc = ensureAccount(state, m[1])
                 if (acc) {
+                    acc.started = true
                     acc.geoLocale = m[2].trim()
                     acc.locale = m[3] || null
                     acc.cachedRegion = m[4] || null
@@ -560,10 +565,12 @@ export function applyLogToRunState(state, entry) {
                 const acc = ensureAccount(state, m[1])
                 if (acc) {
                     acc.collectedPoints = Number(m[2])
+                    acc.started = true
                     acc.initialPoints = Number(m[3])
                     acc.finalPoints = Number(m[4])
                     acc.durationSeconds = Number(m[5])
                     acc.success = true
+                    acc.error = null
                     acc.live.gained = Number(m[2])
                     acc.live.balance = Number(m[4])
                     const at = eventTime(entry)
@@ -574,11 +581,24 @@ export function applyLogToRunState(state, entry) {
             }
             break
 
+        case 'ACCOUNT-SKIP': {
+            const match = msg.match(/^(?:跳过账户|Skipping account): (\S+@\S+) \| (?:原因|reason)=(.+?)(?: \| |$)/i)
+            if (match) {
+                const acc = ensureAccount(state, match[1])
+                acc.error = match[2]
+                acc.started = true
+                acc.success = false
+                return 'account-error'
+            }
+            break
+        }
+
         case 'ACCOUNT-ERROR':
             if ((m = msg.match(RE.accountError))) {
                 const acc = ensureAccount(state, m[1])
                 if (acc) {
                     acc.error = m[2].trim()
+                    acc.started = true
                     acc.success = false
                 }
                 return 'account-error'
@@ -622,7 +642,8 @@ export function summarizeRunState(state) {
         version: state.version,
         clusters: state.clusters,
         accountsTotal: state.accountsTotal,
-        accountsSeen: accounts.length,
+        accountsSeen: accounts.filter(account => account.started).length,
+        accountsCompleted: accounts.filter(account => account.success != null).length,
         collected,
         totals: state.totals,
         finished: state.finished,

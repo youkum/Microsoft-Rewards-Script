@@ -144,3 +144,35 @@ test('backup recovery reconciles newer point records without resetting or double
     assert.throws(() => new RunHistoryStore(root))
     assert.equal(fs.readFileSync(store.file, 'utf8'), '{corrupt')
 })
+
+test('pending accounts survive history reload without increasing their run count or breaking their streak', t => {
+    const root = fixture(t)
+    let store = new RunHistoryStore(root)
+    const accounts = ['ok', 'failed', 'waiting'].map(name => ({
+        email: `${name}@example.test`,
+        emailKey: `${name}@example.test`
+    }))
+    store.append({
+        startedAt: '2026-12-01T00:00:00Z',
+        endedAt: '2026-12-01T01:00:00Z',
+        accounts: accounts.map(account => ({ email: account.email, success: true, collected: 10 }))
+    })
+    store.append({
+        startedAt: '2026-12-02T00:00:00Z',
+        endedAt: '2026-12-02T01:00:00Z',
+        accounts: [
+            { email: accounts[0].email, started: true, success: true, collected: 5 },
+            { email: accounts[1].email, started: true, success: false, collected: 2, error: 'login failed' },
+            { email: accounts[2].email, started: false, success: null, collected: 0 }
+        ]
+    })
+    store = new RunHistoryStore(root)
+    const [ok, failed, waiting] = store.getAccounts(accounts)
+    assert.equal(ok.totalCollected, 15)
+    assert.equal(failed.totalCollected, 12)
+    assert.equal(failed.lastSuccess, false)
+    assert.equal(waiting.runs, 1)
+    assert.equal(waiting.successStreak, 1)
+    assert.equal(waiting.totalCollected, 10)
+    assert.equal(store.getHistory()[0].accounts[2].started, false)
+})

@@ -147,6 +147,7 @@ export class Login {
 
             const maxIterations = 25
             let iteration = 0
+            let state: LoginState = 'UNKNOWN'
             let previousState: LoginState = 'UNKNOWN'
             let sameStateCount = 0
 
@@ -156,7 +157,7 @@ export class Login {
                 iteration++
                 this.bot.logger.debug(this.bot.isMobile, 'LOGIN', `状态检查迭代 ${iteration}/${maxIterations}`)
 
-                const state = await this.detectCurrentState(page)
+                state = await this.detectCurrentState(page)
                 this.bot.logger.debug(this.bot.isMobile, 'LOGIN', `当前状态: ${state}`)
 
                 if (state !== previousState && previousState !== 'UNKNOWN') {
@@ -216,8 +217,11 @@ export class Login {
                 await this.bot.utils.wait(1000)
             }
 
-            if (iteration >= maxIterations) {
-                throw new Error('Login timeout: exceeded maximum iterations')
+            if (state !== 'LOGGED_IN') {
+                const url = new URL(page.url())
+                throw new Error(
+                    `Login timeout: exceeded maximum iterations | 检查=${iteration}/${maxIterations} | 最后状态=${state} | 页面=${url.hostname}${url.pathname}；请查看超时前的状态与认证请求日志`
+                )
             }
 
             await this.finalizeLogin(page, account, requireVerifiedSession)

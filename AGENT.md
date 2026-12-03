@@ -7,7 +7,7 @@ This repository contains the optimized China edition of Microsoft Rewards Script
 
 > **AI reviewers / new agents: start with [`AI-HANDOFF.md`](./AI-HANDOFF.md)** — it documents the current
 > points data-quality model, independent account login, persistent settings/history, proxy contracts, and verification scope.
-> Current user-facing changes and deployment steps are summarized in [`RELEASE_NOTES_20261125.md`](./RELEASE_NOTES_20261125.md).
+> Current user-facing changes and deployment steps are summarized in [`RELEASE_NOTES_20261203.md`](./RELEASE_NOTES_20261203.md).
 
 ## Essential Knowledge for AI Coding Agents
 

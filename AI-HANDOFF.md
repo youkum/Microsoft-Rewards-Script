@@ -1,6 +1,6 @@
 # AI-HANDOFF · 当前实现交接与审查指南
 
-本文面向接手或审查本仓库的工程师与 AI 编程代理，无需原始对话上下文。包括 2026-11-19 积分接口/独立登录、2026-11-21 设置/累计统计持久化以及 2026-11-25 代理测试和完整地址显示修复；最新操作说明见 [2026-11-25 更新说明](RELEASE_NOTES_20261125.md)，历史见 [更新日志](CHANGELOG.md)。仓库为 [youkum/Microsoft-Rewards-Script](https://github.com/youkum/Microsoft-Rewards-Script) 的 `V4-china` 分支，许可为 GPL-3.0-or-later，派生关系见 [第三方声明](THIRD-PARTY-NOTICES.md)。
+本文面向接手或审查本仓库的工程师与 AI 编程代理，无需原始对话上下文。包括 2026-11-19 积分接口/独立登录、2026-11-21 设置/累计统计持久化以及 2026-11-25 代理测试和完整地址显示修复；最新多选、补跑及升级说明见 [2026-12-03 更新说明](RELEASE_NOTES_20261203.md)，历史见 [更新日志](CHANGELOG.md)。仓库为 [youkum/Microsoft-Rewards-Script](https://github.com/youkum/Microsoft-Rewards-Script) 的 `V4-china` 分支，许可为 GPL-3.0-or-later，派生关系见 [第三方声明](THIRD-PARTY-NOTICES.md)。
 
 接手时使用当前源码及本指南。离线 AI 分发包已撤下，相关依赖与运行时按 [开发指南](DEVELOPMENT.md) 安装。
 
@@ -20,6 +20,20 @@
 | 前端          | `scripts/api/web/`：原生 ES modules，无独立构建；新模块需加入静态资源白名单                                         |
 | 代理测试/显示 | `scripts/api/proxyTester.js`、`scripts/api/web/accounts.js`：CONNECT/TLS 取消、回显备用、完整地址与结果提示         |
 | 部署          | `compose.yaml`、`compose.override.yaml`、两个 Dockerfile、`scripts/docker/entrypoint.sh`：API/cron 与持久目录       |
+
+### 多选运行和失败补跑（2026-12-03）
+
+`accounts.js` 的 `buildSelectedAccountsEnv()` 校验非空正整数数组、去重并保持配置顺序，将所选账号重排为连续槽位，继续设置 `ACCOUNTS_FILTERED=true`。`POST /start` 和 `/restart` 支持 `accountIndexes`，与 `accountIndex`、`excludedAccountIndexes`、`retryFailed: true` 互斥。重试在服务端从最近一条非 login 记录按邮箱匹配当前账号，不复用旧槽位编号；无可重试账号返回 400。
+
+进程启动时 `overrides.accounts` 登记名单，日志维护 `started` 和最终成功状态；退出时将已开始但无结果的账号标为失败，未开始账号保留 null。`RunHistoryStore` 保留等待项但不将其计入账号累计运行/连击统计。仅登录也登记所选账号，继续排除收益及任务统计。`GET /points` 返回 `accountsCompleted`、`retryAccounts`，总览补跑按钮只在空闲且有候选时可用。
+
+`runTasks()` 对未返回结果的账号输出 `ACCOUNT-ERROR`，安全拦截输出 `ACCOUNT-SKIP` 并解析为失败。worker 每完成一个账号立即用现有 `__stats` IPC 上报，主进程按邮箱更新，异常结束补齐缺少的结果。退出监听先于 worker 启动注册，避免启动间隔漏收退出事件。摘要统计本次成功/失败数量，重试不拼入上轮成功账号。`Humanize.ts` 在 `ACCOUNTS_FILTERED=true` 时不读写全局日去重标记；`pointsHistory.js`、`rewardForecast.cjs` 跳过 `started=false && success=null` 的未执行项，保留原余额和统计。回归见 `accounts.test.js`、`processManager.test.js`、`logParser.test.js`、`persistence.test.js`、`server.test.js`、`rewardsData.test.js` 和 `web/ui.test.js`。
+
+限制：未结算状态及日志仍驻内存，强制结束 API/宿主机无法保证恢复当轮结果；不做活动内部续跑或通知自动补发。生产通知送达需部署后另外验证。
+
+2026-12-03 验证：`npm run build`、修改文件 ESLint/Prettier 通过；`npm test` 共 150 项，147 项通过，3 项因 Windows 符号链接权限 `EPERM` 未通过。`node --test scripts/preview/*.test.js` 5 项通过。隔离浏览器验证选择账号 1、3，账号 3 失败后补跑只启动账号 3，页面无 JS 错误。未运行生产积分任务或发送真实通知。 Linux 补验的 150 项核心/API/WebUI、5 项演示和 8 项性能测试全部通过，包括符号链接回归；锁文件、shell 启动/互斥夹具、全仓 lint（0 错误、3 个既有警告）和格式检查通过。
+
+部署验收：维护实例停机备份并验证隔离恢复及 SQLite 完整性；更新前后配置、账号、历史、累计统计和积分历史一致，会话文件字节一致。旧容器日志迁入持久挂载，原计划恢复。标准运行层下载停滞后，核对依赖锁定和 Dockerfile 不变，复用同机旧运行层加入本次 Linux 编译程序；新镜像通过 amd64 原生库、Chromium 和 API/cron 自检。两架构标准构建需查看目标提交 CI；维护没有跑真实积分或发送通知，私有备份和部署细节不进入仓库。
 
 ## 2. 区域接口与数据可信度
 
@@ -49,6 +63,8 @@ CN 使用 `cn.bing.com`，其他地区使用 `www.bing.com`。请求 Cookie 按�
 维护调用 `login(page, account, true)`，手机端和电脑端都必须通过上游认证余额及搜索额度验证才能保存。每端立即保存并 checkpoint；失败不保存未核实会话，浏览器失败清理不覆盖旧会话。部分平台已成功保存、后续平台失败时，应如实显示结果。
 
 `detectCurrentState()` 在 Bing/Rewards 页面通过共享 Cookie 的区域 Flyout 判断认证。未核实的 `/about` 返回 `SIGN_IN_REQUIRED`，已有有效数据可复用；`chrome-error` 页有限重试区域认证入口。导航失败记录安全的目标与网络码，认证域名失败按域名/错误码去重，退出时移除监听器。不要把代理出口回显或 Bing 首页连通当作整个登录链路可用。
+
+登录状态最多检查 25 次，以最后检测到的 `LOGGED_IN` 决定进入最终验证，第 25 次成功也应继续。耗尽检查时错误保留 `Login timeout: exceeded maximum iterations` 前缀，并附检查次数、最后检测状态、页面主机/路径；日志去除 URL 用户信息、查询参数和片段。相关行为回归位于 `rewardsData.test.js`，错误详情透传由 `logParser.test.js` 覆盖。诊断具体失败仍需对应运行超时前的状态和网络日志。
 
 仅登录跳过 Rewards 活动上下文初始化、奖励 workers、App 活动令牌、每日/静默时间跳过规则和任务通知。成功或失败均显式退出，释放面板运行锁。
 

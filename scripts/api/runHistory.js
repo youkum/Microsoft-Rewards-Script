@@ -93,10 +93,15 @@ export class RunHistoryStore {
             if (record.endedAt === state.taskWatermark && state.watermarkKeys.includes(id)) return false
             const stats = new Map(state.accountStats.map(stat => [stat.email, stat]))
             // Reuse the account result contract for last/error/activity fields.
-            const accounts = record.accounts.filter(account => typeof account?.email === 'string' && account.email)
+            const accounts = record.accounts.filter(
+                account =>
+                    typeof account?.email === 'string' &&
+                    account.email &&
+                    !(account.started === false && account.success == null)
+            )
             const latest = mergeAccountStats(
                 accounts.map(account => ({ emailKey: account.email })),
-                [record]
+                [{ ...record, accounts }]
             )
             accounts.forEach((account, index) => {
                 const previous = stats.get(account.email)

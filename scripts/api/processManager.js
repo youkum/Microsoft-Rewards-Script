@@ -69,7 +69,7 @@ export class ProcessManager extends EventEmitter {
         const env = this._resolveEnv(overrides.env)
 
         this.state = 'starting'
-        this.runState = createRunState()
+        this.runState = createRunState(overrides.accounts)
         this.runState.mode = env.REWARDS_LOGIN_ONLY ? 'login' : 'tasks'
         this.startedAt = new Date().toISOString()
         this.lastExit = null
@@ -212,10 +212,12 @@ export class ProcessManager extends EventEmitter {
             edgeBrowsing: a.edgeBrowsing,
             done: a.success != null,
             success: a.success,
-            error: a.error
+            error: a.error,
+            inProgress: this.state !== 'idle' && a.started && a.success == null
         }))
 
         return {
+            mode: run.mode,
             state: this.state,
             running: this.state !== 'idle',
             live: this.state === 'running' || this.state === 'starting',
@@ -228,6 +230,7 @@ export class ProcessManager extends EventEmitter {
             totals: run.totals,
             accountsTotal: run.accountsTotal,
             accountsSeen: run.accountsSeen,
+            accountsCompleted: run.accountsCompleted,
             accounts,
             lastExit: this.lastExit
         }
@@ -423,6 +426,14 @@ export class ProcessManager extends EventEmitter {
         this.currentPrompt = null
 
         this._flushPartial()
+        this.runState.finished = true
+        this.runState.pendingDelay = null
+        for (const account of Object.values(this.runState.accounts)) {
+            if (account.started && account.success == null) {
+                account.success = false
+                account.error ||= '运行已结束，账号未完成；可单独重试。'
+            }
+        }
 
         const endedAt = new Date().toISOString()
         this.lastExit = { code: code ?? null, signal: signal ?? null, at: endedAt }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
+import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
@@ -186,6 +187,8 @@ const placeholder = new Proxy({ __esModule: true, default: Dummy }, { get: (obje
 const indexSource = fs.readFileSync(path.join(root, 'src/index.ts'), 'utf8')
 const imports = [...indexSource.matchAll(/from '([^']+)'/g)].map(match => match[1])
 const indexDeps = Object.fromEntries(imports.filter(name => !name.startsWith('node:')).map(name => [name, placeholder]))
+indexDeps['./logging/Logger'] = { Logger: Dummy, formatLocalTimestamp: () => '2026-12-03 10:00:00' }
+indexDeps.cluster = { isPrimary: true }
 indexDeps['./util/Locale'] = {
     normalizeCountry: country => country,
     resolveAccountLocale: () => ({ country: 'CN', locale: 'zh-CN' })
@@ -226,6 +229,200 @@ function runner() {
     return b
 }
 const account = { email: 'account@example.test', geoLocale: 'CN' }
+
+test('selected runs neither inherit nor write the global all-accounts daily completion marker', () => {
+    let writes = 0
+    const humanize = load(
+        'src/util/Humanize.ts',
+        {
+            'node:fs': { readFileSync: () => '2026-12-03', mkdirSync() {}, writeFileSync: () => writes++ },
+            './ConfigSync': { getProjectRoot: () => root }
+        },
+        source => source,
+        {
+            process: { env: { ACCOUNTS_FILTERED: 'true' } }
+        }
+    )
+    humanize.configureHumanize({ config: { humanize: { enabled: true, skipWhenCompletedToday: true } } })
+    assert.equal(humanize.shouldSkipRunToday(), false)
+    humanize.markRunSucceeded()
+    assert.equal(writes, 0)
+})
+
+test('one failed account does not discard earlier results or prevent later accounts from running', async () => {
+    const b = runner()
+    b.config.clusters = 2 // Return worker results without exiting the test process or sending notifications.
+    b.utils.getEmailUsername = email => email.split('@')[0]
+    b.waitBeforeNextAccount = async () => {}
+    const lines = []
+    b.logger = {
+        ...logger,
+        info: (_platform, title, message) => lines.push({ title, message }),
+        warn: (_platform, title, message) => lines.push({ title, message }),
+        error: (_platform, title, message) => lines.push({ title, message })
+    }
+    const accounts = ['ok', 'failed', 'skipped', 'later'].map(name => ({
+        email: `${name}@example.test`,
+        geoLocale: 'CN'
+    }))
+    b.Main = async current => {
+        if (current.email.startsWith('failed')) throw new Error('login verification failed')
+        return {
+            initialPoints: 100,
+            finalPoints: 112,
+            collectedPoints: 12,
+            skippedForBotWarning: current.email.startsWith('skipped')
+        }
+    }
+    const stats = await b.runTasks(accounts, Date.now())
+    assert.equal(stats.length, 4)
+    assert.deepEqual(
+        Array.from(stats, stat => stat.success),
+        [true, false, false, true]
+    )
+    assert.equal(stats[0].collectedPoints, 12)
+    assert.equal(stats[3].collectedPoints, 12)
+    assert.ok(lines.some(line => line.title === 'ACCOUNT-ERROR' && line.message.includes('failed@example.test')))
+    assert.ok(lines.some(line => line.title === 'ACCOUNT-SKIP' && line.message.includes('skipped@example.test')))
+    const content = b.buildSummaryMessage(stats, Date.now(), false)
+    assert.match(content, /状态: 异常/)
+    assert.match(content, /成功: 2 \| 失败\/未完成: 2/)
+    assert.match(content, /总收集积分: \+24/)
+    for (const current of accounts) assert.ok(content.includes(current.email))
+})
+
+test('cluster summary deduplicates per-account checkpoints and preserves successes when a worker crashes', async () => {
+    for (const crashed of [false, true]) {
+        const worker = new EventEmitter()
+        worker.process = { pid: 123 }
+        worker.send = () => {}
+        const cluster = new EventEmitter()
+        cluster.isPrimary = true
+        cluster.fork = () => worker
+        let finish
+        const exited = new Promise(resolve => {
+            finish = resolve
+        })
+        const deps = { ...indexDeps, cluster }
+        const noEffects = new Proxy({}, { get: () => async () => {} })
+        for (const name of [
+            './logging/Discord',
+            './logging/Ntfy',
+            './logging/Telegram',
+            './logging/PushPlus',
+            './logging/ServerChan',
+            './logging/ClawBot',
+            './util/SessionStore'
+        ])
+            deps[name] = noEffects
+        const { MicrosoftRewardsBot: Bot } = load(
+            'src/index.ts',
+            deps,
+            source => source.slice(0, source.lastIndexOf('\nmain().catch')),
+            { process: { pid: 1, exit: finish } }
+        )
+        const b = Object.create(Bot.prototype)
+        b.accounts = ['ok', 'failed', ...(crashed ? ['waiting'] : [])].map(name => ({ email: `${name}@example.test` }))
+        b.config = { clusters: 2, webhook: {} }
+        b.utils = { chunkArray: accounts => [accounts] }
+        b.logger = logger
+        b.exitedWorkers = []
+        b.finishOverall = () => {}
+        let summary
+        b.sendPushPlusSummary = async (stats, _time, failed) => {
+            summary = { stats, failed }
+        }
+        b.sendServerChanSummary = b.sendClawBotSummary = async () => {}
+        await b.runMaster(Date.now())
+        const success = {
+            email: b.accounts[0].email,
+            collectedPoints: 12,
+            initialPoints: 100,
+            finalPoints: 112,
+            success: true,
+            duration: 1
+        }
+        worker.emit('message', { __stats: [success] })
+        if (!crashed)
+            worker.emit('message', {
+                __stats: [
+                    success,
+                    {
+                        ...success,
+                        email: b.accounts[1].email,
+                        collectedPoints: 0,
+                        success: false,
+                        error: 'login failed'
+                    }
+                ]
+            })
+        cluster.emit('exit', worker, crashed ? 1 : 0, null)
+        assert.equal(await exited, 1)
+        assert.equal(summary.failed, true)
+        assert.equal(summary.stats.length, b.accounts.length)
+        assert.equal(summary.stats[0].collectedPoints, 12)
+        assert.equal(summary.stats[0].success, true)
+        assert.ok(summary.stats.slice(1).every(stat => !stat.success))
+        if (crashed) assert.match(summary.stats[2].error, /未完成/)
+    }
+})
+
+test('cluster observes a worker exit during the delay before launching the next worker', async () => {
+    const cluster = new EventEmitter()
+    cluster.isPrimary = true
+    const workers = []
+    cluster.fork = () => {
+        const worker = new EventEmitter()
+        worker.process = { pid: workers.length + 100 }
+        worker.send = () => {}
+        workers.push(worker)
+        return worker
+    }
+    let finish
+    const exited = new Promise(resolve => {
+        finish = resolve
+    })
+    const deps = { ...indexDeps, cluster }
+    const noEffects = new Proxy({}, { get: () => async () => {} })
+    for (const name of [
+        './logging/Discord',
+        './logging/Ntfy',
+        './logging/Telegram',
+        './logging/PushPlus',
+        './logging/ServerChan',
+        './logging/ClawBot',
+        './util/SessionStore'
+    ])
+        deps[name] = noEffects
+    const { MicrosoftRewardsBot: Bot } = load(
+        'src/index.ts',
+        deps,
+        source => source.slice(0, source.lastIndexOf('\nmain().catch')),
+        { process: { pid: 1, exit: finish } }
+    )
+    const b = Object.create(Bot.prototype)
+    b.accounts = [{ email: 'first@example.test' }, { email: 'second@example.test' }]
+    b.config = { clusters: 2, webhook: {} }
+    b.utils = { chunkArray: accounts => accounts.map(account => [account]) }
+    b.logger = logger
+    b.exitedWorkers = []
+    b.finishOverall = () => {}
+    b.waitBeforeNextAccount = async () => {
+        assert.equal(cluster.listenerCount('exit'), 1)
+        cluster.emit('exit', workers[0], 1, null)
+    }
+    let summaries = 0
+    b.sendPushPlusSummary = async () => {
+        summaries++
+    }
+    b.sendServerChanSummary = b.sendClawBotSummary = async () => {}
+    await b.runMaster(Date.now())
+    assert.equal(b.activeWorkers, 1)
+    assert.equal(summaries, 0)
+    cluster.emit('exit', workers[1], 1, null)
+    assert.equal(await exited, 1)
+    assert.equal(summaries, 1)
+})
 
 test('login maintenance saves only requested platforms without executing rewards workers', async () => {
     for (const platform of ['mobile', 'desktop', 'both']) {
@@ -279,6 +476,75 @@ loginDeps['../FlyoutDashboard'] = flyout
 loginDeps['../MediaBlocker'] = { configureMediaBlocking: async () => {}, suspendMediaBlocking() {} }
 loginDeps['../../util/SessionStore'] = sessionStore
 const { Login } = load('src/browser/auth/Login.ts', loginDeps)
+
+test('login accepts success on the first or final allowed check and still requires final verification', async () => {
+    for (const successAt of [1, 25]) {
+        const b = bot()
+        b.utils.wait = async () => {}
+        b.browser = { utils: { reloadBadPage: async () => {}, disableFido: async () => {} } }
+        const login = new Login(b)
+        let checks = 0
+        let finalized = 0
+        let listening = false
+        const page = {
+            on: () => {
+                listening = true
+            },
+            off: () => {
+                listening = false
+            },
+            context: () => ({}),
+            isClosed: () => false
+        }
+        login.navigateLoginPage = async () => true
+        login.detectCurrentState = async () => (++checks === successAt ? 'LOGGED_IN' : 'UNKNOWN')
+        login.handleState = async () => true
+        login.finalizeLogin = async (receivedPage, receivedAccount, requireVerifiedSession) => {
+            assert.equal(receivedPage, page)
+            assert.equal(receivedAccount, account)
+            assert.equal(requireVerifiedSession, true)
+            finalized++
+        }
+        await login.login(page, account, true)
+        assert.equal(checks, successAt)
+        assert.equal(finalized, 1)
+        assert.equal(listening, false)
+    }
+})
+
+test('login timeout reports the final state and safe page location without saving or retaining listeners', async () => {
+    const b = bot()
+    b.utils.wait = async () => {}
+    b.browser = { utils: { reloadBadPage: async () => {}, disableFido: async () => {} } }
+    const login = new Login(b)
+    let checks = 0
+    let listening = false
+    const page = {
+        on: () => {
+            listening = true
+        },
+        off: () => {
+            listening = false
+        },
+        context: () => ({}),
+        isClosed: () => false,
+        url: () => 'https://user:password@login.live.com/oauth20_authorize.srf?token=private-token#private-fragment'
+    }
+    login.navigateLoginPage = async () => true
+    login.detectCurrentState = async () => (++checks === 25 ? 'EMAIL_INPUT' : 'UNKNOWN')
+    login.handleState = async () => true
+    login.finalizeLogin = async () => assert.fail('timed-out login must not verify or save a session')
+    await assert.rejects(login.login(page, account, true), error => {
+        assert.match(error.message, /Login timeout: exceeded maximum iterations/)
+        assert.match(error.message, /25\/25/)
+        assert.match(error.message, /EMAIL_INPUT/)
+        assert.match(error.message, /login\.live\.com\/oauth20_authorize\.srf/)
+        assert.doesNotMatch(error.message, /password|private-token|private-fragment|user:/)
+        return true
+    })
+    assert.equal(checks, 25)
+    assert.equal(listening, false)
+})
 
 test('Bing session validation uses the regional sign-in destination and verifies both platforms upstream', async () => {
     for (const isMobile of [false, true]) {

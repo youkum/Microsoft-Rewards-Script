@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createApi, esc, fmtInt, fmtTime, h, pageGuard } from './ui.js'
 import { buildAccountBody, createAccountsView, formatProxyAddress } from './accounts.js'
 import { mergeLogs, createLogsView } from './logs.js'
+import { createDashboard } from './dashboard.js'
 
 test('createApi sends JSON headers and returns parsed success payloads', async () => {
     let request
@@ -131,6 +132,100 @@ function find(node, predicate) {
     }
     return null
 }
+
+test('account checkboxes support select-all and start only the checked subset with duplicate clicks blocked', async () =>
+    withNativeDocument(async ({ document, main }) => {
+        const previousLocation = globalThis.location
+        globalThis.location = { hash: '#/accounts' }
+        const calls = []
+        let finish
+        const pending = new Promise(resolve => {
+            finish = resolve
+        })
+        const state = { routeGeneration: 1, me: { authenticated: true } }
+        const view = createAccountsView({
+            state,
+            toast() {},
+            api: async (route, options) => {
+                if (route === '/accounts')
+                    return { accounts: [2, 7, 9].map(index => ({ index, email: `test${index}@example.test` })) }
+                calls.push({ route, options })
+                await pending
+                return { started: true }
+            }
+        })
+        try {
+            await view.viewAccounts()
+            const button = document.getElementById('acc-run-selected')
+            assert.equal(button.disabled, true)
+            const all = document.getElementById('acc-select-all')
+            all.checked = true
+            all.events.get('change')({ target: all })
+            for (const index of [2, 7, 9]) assert.equal(document.getElementById(`acc-select-${index}`).checked, true)
+            const second = document.getElementById('acc-select-7')
+            second.checked = false
+            second.events.get('change')({ target: second })
+            assert.equal(all.indeterminate, true)
+            assert.equal(all.checked, false)
+            state.currentRun = { state: 'running' }
+            view.updateStatus()
+            assert.equal(button.disabled, true)
+            state.currentRun = { state: 'idle' }
+            view.updateStatus()
+            assert.equal(button.disabled, false)
+            const click = button.events.get('click')
+            const started = click({ currentTarget: button })
+            await click({ currentTarget: button })
+            assert.equal(calls.length, 1)
+            assert.equal(calls[0].route, '/start')
+            assert.deepEqual(calls[0].options.body, { accountIndexes: [2, 9] })
+            finish()
+            await started
+            assert.equal(globalThis.location.hash, '#/dashboard')
+            assert.ok(find(main, node => node.id === 'acc-select-2'))
+        } finally {
+            finish()
+            view.dispose()
+            if (previousLocation === undefined) delete globalThis.location
+            else globalThis.location = previousLocation
+        }
+    }))
+
+test('dashboard retries failed and unfinished accounts and disables retry while a process is active', async () =>
+    withNativeDocument(async ({ document }) => {
+        const calls = []
+        const state = { currentRun: { state: 'idle' } }
+        const view = createDashboard({
+            state,
+            api: async route =>
+                route === '/status'
+                    ? state.currentRun
+                    : {
+                          running: false,
+                          finished: true,
+                          accounts: [],
+                          retryAccounts: [{ index: 7, email: 'failed@example.test' }]
+                      },
+            startRun: options => calls.push(options),
+            stopRun() {},
+            onUnauthorized() {},
+            updateSseBadge() {}
+        })
+        try {
+            await view.mount()
+            const retry = document.getElementById('btn-retry')
+            assert.equal(retry.hidden, false)
+            assert.equal(retry.disabled, false)
+            retry.events.get('click')()
+            assert.deepEqual(calls, [{ retryFailed: true }])
+            view.updateStatus({ state: 'running' })
+            assert.equal(retry.disabled, true)
+            view.updateStatus({ state: 'idle' })
+            assert.equal(retry.disabled, false)
+        } finally {
+            view.dispose()
+        }
+    }))
 
 test('account session-save button starts only maintenance login and routes to code input logs', async () =>
     withNativeDocument(async ({ main }) => {

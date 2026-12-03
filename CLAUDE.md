@@ -9,7 +9,7 @@ Microsoft Rewards Script (China Edition with WebUI Dashboard).
   A TypeScript & Patchright-based automated agent for Microsoft Rewards tasks, featuring regional points lookup with explicit data quality, an adaptive login state machine, and an embedded WebUI with independent account-session saving.
 
 > **Review/handoff note:** read [`AI-HANDOFF.md`](./AI-HANDOFF.md) before changing points, login, persistence, proxies, or API
-> behavior. Current deployment and proxy guidance is in [`RELEASE_NOTES_20261125.md`](./RELEASE_NOTES_20261125.md).
+> behavior. Current multi-account execution, retry and deployment guidance is in [`RELEASE_NOTES_20261203.md`](./RELEASE_NOTES_20261203.md).
 > Keep [`CHANGELOG.md`](./CHANGELOG.md), user instructions, and the API contract synchronized. Handoff uses the current checkout and repository docs; the offline AI distribution has been withdrawn.
 
 ## Common Developer Commands

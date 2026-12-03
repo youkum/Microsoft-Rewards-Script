@@ -89,6 +89,20 @@ test('parses the logger envelope and strips ANSI formatting', () => {
     assert.equal(entry.message, 'Starting login process')
 })
 
+test('preserves login timeout state and location details in structured errors', () => {
+    const message =
+        '致命错误: Login timeout: exceeded maximum iterations | 检查=25/25 | 最后状态=UNKNOWN | 页面=login.live.com/oauth20_authorize.srf；请查看超时前的状态与认证请求日志'
+    const state = createRunState()
+    const entry = apply(state, line('account.n', 'LOGIN', message, 'ERROR', 'MOBILE'))
+
+    assert.equal(entry.parsed, true)
+    assert.equal(entry.title, 'LOGIN')
+    assert.equal(entry.platform, 'MOBILE')
+    assert.equal(entry.level, 'error')
+    assert.equal(entry.message, message)
+    assert.ok(state.errors.some(error => error.title === 'LOGIN' && error.message === message))
+})
+
 test('keeps account geoLocale, resolved locale, and cached region as separate fields', () => {
     const state = createRunState()
 
@@ -422,4 +436,37 @@ test('marks Edge browsing partial when the local maximum ends before Microsoft r
     assert.equal(finished.status, 'partial')
     assert.equal(finished.reportsCompleted, 6)
     assert.equal(finished.reportsTotal, 6)
+})
+
+test('seeded waiting accounts stay pending, skipped accounts fail, and final success clears recovered errors', () => {
+    const state = createRunState([
+        { email: 'alpha@example.com' },
+        { email: 'beta@example.com' },
+        { email: 'waiting@example.com' }
+    ])
+    apply(state, line('alpha', 'ACCOUNT-START', 'Starting account: alpha@example.com | geoLocale: CN'))
+    apply(state, line('alpha', 'FLOW', 'alpha@example.com 的移动端流程失败: temporary error', 'ERROR'))
+    apply(
+        state,
+        line('alpha', 'ACCOUNT-END', '账户完成: alpha@example.com | 获得积分=12 | 原余额=100 | 现余额=112 | 持续秒数=1')
+    )
+    apply(
+        state,
+        line(
+            'beta',
+            'ACCOUNT-SKIP',
+            '跳过账户: beta@example.com | 原因=Fraud_UserWarning_BotScore_UX | 持续秒数=1',
+            'WARN'
+        )
+    )
+    const run = summarizeRunState(state)
+    assert.equal(run.accountsTotal, 3)
+    assert.equal(run.accountsSeen, 2)
+    assert.equal(run.accountsCompleted, 2)
+    assert.equal(run.accounts[0].success, true)
+    assert.equal(run.accounts[0].error, null)
+    assert.equal(run.accounts[1].success, false)
+    assert.equal(run.accounts[1].error, 'Fraud_UserWarning_BotScore_UX')
+    assert.equal(run.accounts[2].success, null)
+    assert.equal(run.accounts[2].started, false)
 })

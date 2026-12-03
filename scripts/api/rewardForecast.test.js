@@ -19,6 +19,20 @@ const record = (when, email = 'a@example.test', collected = 100, balance = 400) 
 })
 const forecast = options => buildRewardForecast({ now, timeZone: 'Asia/Shanghai', rewardGoal: goal, ...options })
 
+test('pending account entries do not replace verified balances or introduce zero-earning samples', () => {
+    const records = [record('2026-08-07T00:00:00Z', undefined, 120, 400)]
+    const before = forecast({ records })
+    records.push({
+        endedAt: '2026-08-10T00:00:00Z',
+        accounts: [
+            { email: 'a@example.test', started: false, success: null, collected: 0, balance: 0 },
+            { email: 'waiting@example.test', started: false, success: null, collected: 0, balance: 0 }
+        ]
+    })
+    const after = forecast({ records })
+    assert.deepEqual(after.accounts, before.accounts)
+})
+
 test('sums multiple runs per natural day, counts intervening zero days, excludes today from average', () => {
     const result = forecast({
         records: [

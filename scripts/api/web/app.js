@@ -183,6 +183,7 @@ import { createDashboard } from './dashboard.js'
             try {
                 const data = JSON.parse(event.data)
                 state.currentRun = data
+                accounts.updateStatus()
                 state.prompt = data.prompt || null
                 renderPromptBanner()
                 if ((location.hash || '#/dashboard').split('?')[0] === '#/dashboard') dashboard.updateStatus(data)
@@ -471,8 +472,12 @@ import { createDashboard } from './dashboard.js'
             if (generation === authGeneration) dashboard.updateStatus(state.currentRun)
         }
     }
-    function startRun({ restart = false } = {}) {
-        return runAction(restart ? '/restart' : '/start', {}, restart ? '重启指令已发送' : '启动指令已发送')
+    function startRun({ restart = false, retryFailed = false } = {}) {
+        return runAction(
+            restart ? '/restart' : '/start',
+            retryFailed ? { retryFailed: true } : {},
+            retryFailed ? '已启动上次失败或未完成的账号' : restart ? '重启指令已发送' : '启动指令已发送'
+        )
     }
     function stopRun() {
         return runAction('/stop', {}, '停止指令已发送')

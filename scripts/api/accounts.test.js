@@ -1,7 +1,60 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { buildSingleAccountEnv, buildExcludedAccountsEnv, mergeAccountStats } from './accounts.js'
+import {
+    buildSingleAccountEnv,
+    buildExcludedAccountsEnv,
+    buildSelectedAccountsEnv,
+    getRetryAccounts,
+    mergeAccountStats
+} from './accounts.js'
+
+test('selected accounts keep configuration order, deduplicate slots and isolate credentials', () => {
+    const source = {
+        ACCOUNT_2_EMAIL: 'first@example.test',
+        ACCOUNT_2_PASSWORD: 'first-password',
+        ACCOUNT_7_EMAIL: 'second@example.test',
+        ACCOUNT_7_PROXY_URL: 'http://example.test',
+        ACCOUNT_10_EMAIL: 'third@example.test',
+        ACCOUNT_10_PASSWORD: 'third-password'
+    }
+    const { env, selectedAccounts } = buildSelectedAccountsEnv([10, 2, 10], source)
+    assert.deepEqual(selectedAccounts, [
+        { index: 2, email: source.ACCOUNT_2_EMAIL },
+        { index: 10, email: source.ACCOUNT_10_EMAIL }
+    ])
+    assert.equal(env.ACCOUNTS_FILTERED, 'true')
+    assert.equal(env.ACCOUNT_1_PASSWORD, 'first-password')
+    assert.equal(env.ACCOUNT_2_EMAIL, 'third@example.test')
+    assert.equal(env.ACCOUNT_2_PASSWORD, 'third-password')
+    assert.equal(env.ACCOUNT_7_EMAIL, '')
+    assert.equal(env.ACCOUNT_7_PROXY_URL, '')
+    assert.equal(env.ACCOUNT_10_EMAIL, '')
+    for (const invalid of [[], null, {}, 2, [0], [-1], [1.5], ['2'], [true], [null], [99], [2, 99]]) {
+        assert.throws(() => buildSelectedAccountsEnv(invalid, source), { code: 'BAD_REQUEST' })
+    }
+})
+
+test('retry includes failed and unfinished accounts by current email identity, skipping success and maintenance', () => {
+    const record = {
+        mode: 'tasks',
+        accounts: [
+            { email: 'ok@example.test', success: true },
+            { email: 'failed@example.test', success: false },
+            { email: 'waiting@example.test', success: null },
+            { email: 'deleted@example.test', success: false }
+        ]
+    }
+    const current = [
+        { index: 1, email: 'replacement@example.test' },
+        { index: 5, email: 'FAILED@example.test' },
+        { index: 7, email: 'ok@example.test' },
+        { index: 8, email: 'waiting@example.test' }
+    ]
+    assert.deepEqual(getRetryAccounts(record, current), [current[1], current[3]])
+    assert.deepEqual(getRetryAccounts({ ...record, mode: 'login' }, current), [])
+    assert.deepEqual(getRetryAccounts(null, current), [])
+})
 
 test('buildSingleAccountEnv isolates selected account to slot 1 and sets ACCOUNTS_FILTERED', () => {
     const mockEnv = {

@@ -537,6 +537,110 @@ test('dashboard login issues a signed cookie and requires CSRF header for cookie
     assert.equal((await api.json('/auth/me')).authenticated, false)
 })
 
+test(
+    'multi-account selection validates before spawning and retry survives API restarts without repeating successful accounts',
+    testOptions,
+    async t => {
+        const api = await fixture(t, {
+            accounts: {
+                ACCOUNT_2_EMAIL: 'alpha@example.invalid',
+                ACCOUNT_4_EMAIL: 'unselected@example.invalid',
+                ACCOUNT_7_EMAIL: 'beta@example.invalid',
+                ACCOUNT_9_EMAIL: 'waiting@example.invalid'
+            }
+        })
+        const post = (body, route = '/start', expected = 202) =>
+            api.json(route, { method: 'POST', headers: tokenHeaders, body }, expected)
+        const selectors = [
+            { accountIndex: 2 },
+            { accountIndexes: [2, 7] },
+            { excludedAccountIndexes: [4] },
+            { retryFailed: true }
+        ]
+        for (const route of ['/start', '/restart']) {
+            for (const accountIndexes of [[], null, '2,7', [true], ['2'], [0], [1.5], [99], [2, 99]])
+                await post({ accountIndexes }, route, 400)
+            for (let i = 0; i < selectors.length; i++) {
+                for (let j = i + 1; j < selectors.length; j++)
+                    await post({ ...selectors[i], ...selectors[j] }, route, 400)
+            }
+            await post({ retryFailed: false }, route, 400)
+            await post({ retryFailed: true }, route, 400)
+        }
+        assert.equal((await api.json('/history', { headers: tokenHeaders })).count, 0)
+        await fs.writeFile(
+            path.join(api.root, 'mock-run.cjs'),
+            [
+                "console.log('SELECTION ' + JSON.stringify({ emails: [1,2,3,4,7,9].map(n => process.env['ACCOUNT_' + n + '_EMAIL'] || null), filtered: process.env.ACCOUNTS_FILTERED }))",
+                'const email = process.env.ACCOUNT_1_EMAIL',
+                "console.log('[12/3/2026, 10:00:00 AM] [alpha] [INFO] MAIN [ACCOUNT-START] Starting account: ' + email + ' | geoLocale: CN')",
+                "console.log('[12/3/2026, 10:00:01 AM] [alpha] [INFO] MAIN [ACCOUNT-END] 账户完成: ' + email + ' | 获得积分=12 | 原余额=100 | 现余额=112 | 持续秒数=1')",
+                "if (process.env.ACCOUNT_2_EMAIL) console.log('[12/3/2026, 10:00:02 AM] [beta] [ERROR] MAIN [ACCOUNT-ERROR] ' + process.env.ACCOUNT_2_EMAIL + ' | error=login failed')",
+                'if (process.env.ACCOUNT_2_EMAIL) process.exitCode = 1'
+            ].join('\n')
+        )
+        const started = await post({ accountIndexes: [9, 7, 2, 7] })
+        assert.deepEqual(
+            started.selectedAccounts.map(account => account.index),
+            [2, 7, 9]
+        )
+        await until(
+            async () => (await api.json('/history', { headers: tokenHeaders })).count === 1,
+            'selected task completion'
+        )
+        const logs = await api.json('/logs', { headers: tokenHeaders })
+        const selection = logs.logs.find(log => log.message.startsWith('SELECTION '))
+        assert.deepEqual(JSON.parse(selection.message.slice(10)), {
+            emails: ['alpha@example.invalid', 'beta@example.invalid', 'waiting@example.invalid', null, null, null],
+            filtered: 'true'
+        })
+        let points = await api.json('/points', { headers: tokenHeaders })
+        assert.equal(points.collected, 12)
+        assert.deepEqual(
+            points.retryAccounts.map(account => account.index),
+            [7, 9]
+        )
+        const stats = await api.json('/accounts', { headers: tokenHeaders })
+        assert.equal(stats.accounts.find(account => account.index === 4).runs, 0)
+        assert.equal(stats.accounts.find(account => account.index === 9).runs, 0)
+        await api.restart()
+        points = await api.json('/points', { headers: tokenHeaders })
+        assert.deepEqual(
+            points.retryAccounts.map(account => account.index),
+            [7, 9]
+        )
+        const retried = await post({ retryFailed: true })
+        assert.deepEqual(
+            retried.selectedAccounts.map(account => account.index),
+            [7, 9]
+        )
+        await until(async () => (await api.json('/history', { headers: tokenHeaders })).count === 2, 'retry completion')
+        assert.deepEqual(
+            (await api.json('/points', { headers: tokenHeaders })).retryAccounts.map(account => account.index),
+            [9]
+        )
+        const finished = await post({ retryFailed: true })
+        assert.deepEqual(
+            finished.selectedAccounts.map(account => account.index),
+            [9]
+        )
+        await until(
+            async () => (await api.json('/history', { headers: tokenHeaders })).count === 3,
+            'final retry completion'
+        )
+        assert.deepEqual((await api.json('/points', { headers: tokenHeaders })).retryAccounts, [])
+        const restarted = await post({ accountIndexes: [4] }, '/restart')
+        assert.deepEqual(
+            restarted.selectedAccounts.map(account => account.index),
+            [4]
+        )
+        await until(
+            async () => (await api.json('/history', { headers: tokenHeaders })).count === 4,
+            'selected restart completion'
+        )
+    }
+)
+
 test('malformed JSON and non-object control bodies return 400 without starting a process', testOptions, async t => {
     const api = await fixture(t, { env: { API_ALLOW_CONFIG_WRITE: 'true' } })
     for (const [route, method] of [

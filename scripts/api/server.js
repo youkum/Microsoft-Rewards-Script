@@ -5,7 +5,13 @@ import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 import { ProcessManager } from './processManager.js'
-import { buildExcludedAccountsEnv, buildSingleAccountEnv, loadAccounts } from './accounts.js'
+import {
+    buildExcludedAccountsEnv,
+    buildSelectedAccountsEnv,
+    buildSingleAccountEnv,
+    getRetryAccounts,
+    loadAccounts
+} from './accounts.js'
 import { RunHistoryStore } from './runHistory.js'
 import {
     validateConfig,
@@ -322,6 +328,7 @@ function toHistoryRecord(entry) {
         totals: entry.run?.totals ?? null,
         accounts: (entry.run?.accounts ?? []).map(a => ({
             email: a.email,
+            started: a.started,
             collected: a.collectedPoints ?? a.live?.gained ?? 0,
             balance: a.balance ?? a.live?.balance ?? null,
             success: a.success,
@@ -330,6 +337,56 @@ function toHistoryRecord(entry) {
             edgeBrowsing: a.edgeBrowsing ?? null
         }))
     }
+}
+
+function retryAccounts() {
+    return getRetryAccounts(runHistory.getHistory().find(record => record.mode !== 'login'))
+}
+
+function selectAccountsForRun(body) {
+    if (Object.hasOwn(body, 'accountIndexes') && !Array.isArray(body.accountIndexes)) {
+        const err = new Error('`accountIndexes` must be a non-empty array of positive integers.')
+        err.code = 'BAD_REQUEST'
+        throw err
+    }
+    if (body.env != null && (typeof body.env !== 'object' || Array.isArray(body.env))) {
+        const err = new Error('`env` must be a JSON object.')
+        err.code = 'BAD_REQUEST'
+        throw err
+    }
+    const selectors = ['accountIndex', 'accountIndexes', 'excludedAccountIndexes', 'retryFailed']
+    if (
+        selectors.filter(key => body[key] != null).length > 1 ||
+        (Object.hasOwn(body, 'retryFailed') && body.retryFailed !== true)
+    ) {
+        const err = new Error(
+            'Use only one of `accountIndex`, `accountIndexes`, `excludedAccountIndexes`, or `retryFailed: true`.'
+        )
+        err.code = 'BAD_REQUEST'
+        throw err
+    }
+    if (body.accountIndex != null) {
+        const selection = buildSingleAccountEnv(body.accountIndex)
+        return {
+            ...selection,
+            selectedAccount: selection.account,
+            selectedAccounts: [selection.account],
+            excludedAccounts: []
+        }
+    }
+    if (body.excludedAccountIndexes != null) {
+        const selection = buildExcludedAccountsEnv(body.excludedAccountIndexes)
+        return { ...selection, selectedAccount: null, selectedAccounts: selection.includedAccounts }
+    }
+    const indexes = body.retryFailed === true ? retryAccounts().map(account => account.index) : body.accountIndexes
+    const selection =
+        indexes != null
+            ? buildSelectedAccountsEnv(indexes)
+            : {
+                  env: {},
+                  selectedAccounts: loadAccounts().map(({ index, email }) => ({ index, email }))
+              }
+    return { ...selection, selectedAccount: null, excludedAccounts: [] }
 }
 
 // loadAccounts() enriched with the config source of each slot ('env' | 'web').
@@ -649,7 +706,7 @@ const requestHandler = async (req, res) => {
 
         // point read live
         if (method === 'GET' && pathname === '/points') {
-            return sendJson(res, 200, pm.getPoints())
+            return sendJson(res, 200, { ...pm.getPoints(), retryAccounts: retryAccounts() })
         }
 
         // persistent points history (survives API restarts; recorded on run exit)
@@ -816,7 +873,10 @@ const requestHandler = async (req, res) => {
             }
             try {
                 const selection = buildSingleAccountEnv(Number(pathname.split('/')[2]))
-                const info = pm.start({ env: { ...selection.env, REWARDS_LOGIN_ONLY: platform } })
+                const info = pm.start({
+                    env: { ...selection.env, REWARDS_LOGIN_ONLY: platform },
+                    accounts: [selection.account]
+                })
                 return sendJson(res, 202, {
                     started: true,
                     mode: 'login',
@@ -1036,8 +1096,6 @@ const requestHandler = async (req, res) => {
         if (method === 'POST' && pathname === '/start') {
             const body = await readJsonObject(req)
             const overrides = {}
-            let selectedAccount = null
-            let excludedAccounts = []
             if (body.args != null) overrides.args = body.args
             if (body.env != null) {
                 if (!ALLOW_ENV_OVERRIDES) {
@@ -1048,23 +1106,17 @@ const requestHandler = async (req, res) => {
                 overrides.env = body.env
             }
             try {
-                if (body.accountIndex != null && body.excludedAccountIndexes != null) {
-                    return sendJson(res, 400, {
-                        error: '`accountIndex` and `excludedAccountIndexes` cannot be used together.',
-                        code: 'BAD_REQUEST'
-                    })
-                }
-                if (body.accountIndex != null) {
-                    const selection = buildSingleAccountEnv(body.accountIndex)
-                    overrides.env = { ...(overrides.env || {}), ...selection.env }
-                    selectedAccount = selection.account
-                } else if (body.excludedAccountIndexes != null) {
-                    const selection = buildExcludedAccountsEnv(body.excludedAccountIndexes)
-                    overrides.env = { ...(overrides.env || {}), ...selection.env }
-                    excludedAccounts = selection.excludedAccounts
-                }
+                const { env, selectedAccount, selectedAccounts, excludedAccounts } = selectAccountsForRun(body)
+                overrides.env = { ...(overrides.env || {}), ...env }
+                overrides.accounts = selectedAccounts
                 const info = pm.start(overrides)
-                return sendJson(res, 202, { started: true, selectedAccount, excludedAccounts, ...info })
+                return sendJson(res, 202, {
+                    started: true,
+                    selectedAccount,
+                    selectedAccounts,
+                    excludedAccounts,
+                    ...info
+                })
             } catch (err) {
                 if (err.code === 'ALREADY_RUNNING') return sendJson(res, 409, { error: err.message, code: err.code })
                 if (err.code === 'BAD_REQUEST') return sendJson(res, 400, { error: err.message, code: err.code })
@@ -1090,8 +1142,6 @@ const requestHandler = async (req, res) => {
         if (method === 'POST' && pathname === '/restart') {
             const body = await readJsonObject(req)
             const overrides = { force: readForce(body) }
-            let selectedAccount = null
-            let excludedAccounts = []
             if (body.args != null) overrides.args = body.args
             if (body.env != null) {
                 if (!ALLOW_ENV_OVERRIDES) {
@@ -1102,23 +1152,17 @@ const requestHandler = async (req, res) => {
                 overrides.env = body.env
             }
             try {
-                if (body.accountIndex != null && body.excludedAccountIndexes != null) {
-                    return sendJson(res, 400, {
-                        error: '`accountIndex` and `excludedAccountIndexes` cannot be used together.',
-                        code: 'BAD_REQUEST'
-                    })
-                }
-                if (body.accountIndex != null) {
-                    const selection = buildSingleAccountEnv(body.accountIndex)
-                    overrides.env = { ...(overrides.env || {}), ...selection.env }
-                    selectedAccount = selection.account
-                } else if (body.excludedAccountIndexes != null) {
-                    const selection = buildExcludedAccountsEnv(body.excludedAccountIndexes)
-                    overrides.env = { ...(overrides.env || {}), ...selection.env }
-                    excludedAccounts = selection.excludedAccounts
-                }
+                const { env, selectedAccount, selectedAccounts, excludedAccounts } = selectAccountsForRun(body)
+                overrides.env = { ...(overrides.env || {}), ...env }
+                overrides.accounts = selectedAccounts
                 const info = await pm.restart(overrides)
-                return sendJson(res, 202, { restarted: true, selectedAccount, excludedAccounts, ...info })
+                return sendJson(res, 202, {
+                    restarted: true,
+                    selectedAccount,
+                    selectedAccounts,
+                    excludedAccounts,
+                    ...info
+                })
             } catch (err) {
                 if (err.code === 'BAD_REQUEST') return sendJson(res, 400, { error: err.message, code: err.code })
                 return sendJson(res, 500, { error: err.message })

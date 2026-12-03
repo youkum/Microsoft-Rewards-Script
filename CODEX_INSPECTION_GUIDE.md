@@ -2,7 +2,7 @@
 
 本文件用于复现验收，不是生产部署证明。项目关系及许可见 [第三方声明](THIRD-PARTY-NOTICES.md)，公开变更与发布状态分别见 [更新日志](CHANGELOG.md) 和 [GitHub Releases](https://github.com/youkum/Microsoft-Rewards-Script/releases)。
 
-当前操作范围与既有证据见 [2026-11-25 更新说明](RELEASE_NOTES_20261125.md)。AI 接手使用当前源码和 [AI 交接指南](AI-HANDOFF.md)，离线 AI 分发包已撤下。
+当前操作范围与既有证据见 [2026-12-03 更新说明](RELEASE_NOTES_20261203.md)。AI 接手使用当前源码和 [AI 交接指南](AI-HANDOFF.md)，离线 AI 分发包已撤下。
 
 ## 1. 构建与自动化验证
 
@@ -35,7 +35,9 @@ npm run format:check
 
 配置/统计持久化需另外核对 [持久运行统计](scripts/api/runHistory.js) 与 [回归测试](scripts/api/persistence.test.js)，覆盖符号链接、配置、历史、累计值与登录隔离。
 
-## 2. 积分与独立登录验收
+## 2. 多账号、积分与独立登录验收
+
+隔离环境选择账号 1、3，确认没有启动其他账号；模拟账号 1 成功、3 失败后，补跑只选择 3。验证空数组、未知槽位、重复值及互斥筛选，API 重启后从已结算记录恢复补跑来源，登录记录不改变来源。未开始账号不计运行次数、不覆盖旧余额；worker 先于后续 worker 启动退出时，整轮仍能结算并保留成功结果。通知只列本次所选账号，并正确报告异常；自动补发不在本次范围内。
 
 在隔离测试环境，或已有授权的账号维护范围内验证：
 

@@ -110,7 +110,7 @@ export function readPointsHistory(projectRoot, { days = 30, limit = 200 } = {}) 
         daily.set(date, day)
 
         for (const account of record.accounts ?? []) {
-            if (!account?.email) continue
+            if (!account?.email || (account.started === false && account.success == null)) continue
             const entry = perAccount.get(account.email) ?? {
                 email: account.email,
                 runs: 0,

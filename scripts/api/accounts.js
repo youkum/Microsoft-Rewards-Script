@@ -136,29 +136,61 @@ export function buildExcludedAccountsEnv(excludedAccountIndexes, sourceEnv = def
         throw err
     }
 
-    const env = {
-        ACCOUNTS_FILTERED: 'true'
-    }
-    for (const key of Object.keys(sourceEnv)) {
-        if (/^ACCOUNT_\d+_/.test(key)) env[key] = ''
-    }
-
-    included.forEach((account, position) => {
-        const sourcePrefix = `ACCOUNT_${account.index}_`
-        const targetPrefix = `ACCOUNT_${position + 1}_`
-        for (const [key, value] of Object.entries(sourceEnv)) {
-            if (!key.startsWith(sourcePrefix)) continue
-            env[`${targetPrefix}${key.slice(sourcePrefix.length)}`] = value
-        }
-    })
+    const selection = buildSelectedAccountsEnv(
+        included.map(account => account.index),
+        sourceEnv
+    )
 
     return {
-        env,
+        env: selection.env,
         excludedAccounts: accounts
             .filter(account => excludedSet.has(account.index))
             .map(({ index, email }) => ({ index, email })),
         includedAccounts: included.map(({ index, email }) => ({ index, email }))
     }
+}
+
+export function buildSelectedAccountsEnv(accountIndexes, sourceEnv = defaultSourceEnv()) {
+    if (
+        !Array.isArray(accountIndexes) ||
+        !accountIndexes.length ||
+        accountIndexes.some(index => !Number.isSafeInteger(index) || index < 1)
+    ) {
+        const err = new Error('`accountIndexes` must be a non-empty array of positive integers.')
+        err.code = 'BAD_REQUEST'
+        throw err
+    }
+    const indexes = new Set(accountIndexes)
+    const accounts = loadAccounts(sourceEnv).filter(account => indexes.has(account.index))
+    if (accounts.length !== indexes.size) {
+        const err = new Error('`accountIndexes` contains an unconfigured account slot.')
+        err.code = 'BAD_REQUEST'
+        throw err
+    }
+    const env = { ACCOUNTS_FILTERED: 'true' }
+    for (const key of Object.keys(sourceEnv)) {
+        if (/^ACCOUNT_\d+_/.test(key)) env[key] = ''
+    }
+    accounts.forEach((account, position) => {
+        const prefix = `ACCOUNT_${account.index}_`
+        for (const [key, value] of Object.entries(sourceEnv)) {
+            if (key.startsWith(prefix)) env[`ACCOUNT_${position + 1}_${key.slice(prefix.length)}`] = value
+        }
+    })
+    return { env, selectedAccounts: accounts.map(({ index, email }) => ({ index, email })) }
+}
+
+// Match identity rather than old slot numbers: accounts can be edited between runs.
+export function getRetryAccounts(record, accounts = loadAccounts()) {
+    if (!record || record.mode === 'login') return []
+    const emails = new Set(
+        (record.accounts ?? [])
+            .filter(account => typeof account?.email === 'string' && account.success !== true)
+            .map(account => account.email.toLowerCase())
+    )
+    return accounts
+        .filter(account => emails.has(account.email.toLowerCase()))
+        .map(({ index, email }) => ({ index, email }))
 }
 
 export function mergeAccountStats(accounts, runs) {

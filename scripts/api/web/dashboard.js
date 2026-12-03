@@ -2,6 +2,8 @@ import { h, fmtInt, fmtTime, pageTitle, icon, emptyState } from './ui.js'
 import { createRefreshController } from './refresh.js'
 
 export function createDashboard({ api, state, startRun, stopRun, onUnauthorized, updateSseBadge }) {
+    let retryAccounts = []
+    let lastStatus = null
     const controller = createRefreshController({
         load: async signal => {
             const [run, status] = await Promise.all([
@@ -44,6 +46,18 @@ export function createDashboard({ api, state, startRun, stopRun, onUnauthorized,
                     '重启'
                 ),
                 h('button', { class: 'btn danger', id: 'btn-stop', onclick: stopRun }, icon('stop'), '停止'),
+                h(
+                    'button',
+                    {
+                        class: 'btn',
+                        id: 'btn-retry',
+                        hidden: true,
+                        disabled: true,
+                        onclick: () => startRun({ retryFailed: true })
+                    },
+                    icon('refresh'),
+                    '重试失败/未完成账号'
+                ),
                 h(
                     'button',
                     { class: 'btn primary', id: 'btn-start', onclick: () => startRun({}) },
@@ -92,6 +106,7 @@ export function createDashboard({ api, state, startRun, stopRun, onUnauthorized,
     }
 
     function renderDashboardStatus(status) {
+        lastStatus = status
         const startBtn = document.getElementById('btn-start')
         const stopBtn = document.getElementById('btn-stop')
         if (!startBtn && !stopBtn) return
@@ -100,15 +115,25 @@ export function createDashboard({ api, state, startRun, stopRun, onUnauthorized,
         if (stopBtn) stopBtn.disabled = !running || Boolean(state.runBusy)
         const restartBtn = document.getElementById('btn-restart')
         if (restartBtn) restartBtn.disabled = Boolean(state.runBusy)
+        const retryBtn = document.getElementById('btn-retry')
+        if (retryBtn) {
+            retryBtn.hidden = !retryAccounts.length
+            retryBtn.disabled = running || Boolean(state.runBusy) || !retryAccounts.length
+            retryBtn.textContent = `重试失败/未完成账号 (${retryAccounts.length})`
+            retryBtn.title = retryAccounts.map(account => account.email).join('\n')
+        }
         for (const button of [startBtn, stopBtn, restartBtn])
             button?.setAttribute('aria-busy', String(Boolean(state.runBusy)))
     }
 
     function renderPoints(run) {
+        retryAccounts = run.retryAccounts || []
+        renderDashboardStatus(lastStatus)
+        const incomplete = run.finished && run.accounts?.some(account => account.success !== true)
         const cards = [
             [
                 '运行状态',
-                run.running ? '运行中' : run.finished ? '已完成' : '空闲',
+                run.running ? '运行中' : incomplete ? '有失败/未完成' : run.finished ? '已完成' : '空闲',
                 run.running ? 'green' : run.finished ? 'blue' : 'gray',
                 run.startedAt ? `开始于 ${fmtTime(run.startedAt)}` : '通过 ▶ 启动任务'
             ],
@@ -122,7 +147,7 @@ export function createDashboard({ api, state, startRun, stopRun, onUnauthorized,
                 '本次已获得',
                 fmtInt(run.collected ?? 0),
                 'green',
-                `完成 ${run.accountsSeen ?? 0}/${run.accountsTotal ?? 0} 个账号`
+                `完成 ${run.accountsCompleted ?? 0}/${run.accountsTotal ?? 0} 个账号`
             ],
             ['当前余额', run.balance != null ? fmtInt(run.balance) : '—', 'blue', run.finished ? '本轮运行已结束' : '']
         ]
@@ -201,7 +226,7 @@ export function createDashboard({ api, state, startRun, stopRun, onUnauthorized,
                                             : h('span', { class: 'badge red', title: account.error || '' }, '失败')
                                         : account.inProgress
                                           ? h('span', { class: 'badge yellow' }, '进行中')
-                                          : h('span', { class: 'badge gray' }, '等待')
+                                          : h('span', { class: 'badge gray' }, run.finished ? '未执行' : '等待')
                                 ),
                                 h('td', {}, account.streakProtection == null ? '—' : account.streakProtection),
                                 h('td', {}, account.edgeBrowsing == null ? '—' : account.edgeBrowsing)

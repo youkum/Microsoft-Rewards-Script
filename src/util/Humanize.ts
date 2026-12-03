@@ -33,6 +33,7 @@ function todayKey(): string {
 }
 
 export function shouldSkipRunToday(): boolean {
+    if (process.env.ACCOUNTS_FILTERED === 'true') return false
     if (!enabled() || !humanizeConfig()?.skipWhenCompletedToday) return false
 
     try {
@@ -43,6 +44,7 @@ export function shouldSkipRunToday(): boolean {
 }
 
 export function markRunSucceeded(): void {
+    if (process.env.ACCOUNTS_FILTERED === 'true') return
     try {
         fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true })
         fs.writeFileSync(STATE_FILE, todayKey())

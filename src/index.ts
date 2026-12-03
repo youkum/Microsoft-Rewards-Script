@@ -419,37 +419,6 @@ export class MicrosoftRewardsBot {
         const allAccountStats: AccountStats[] = []
         let hadWorkerFailure = false
 
-        for (const [chunkIndex, chunk] of accountChunks.entries()) {
-            if (chunkIndex > 0) {
-                await this.waitBeforeNextAccount(chunk[0]?.email)
-            }
-
-            const worker = cluster.fork()
-            worker.send?.({ chunk, runStartTime })
-
-            worker.on('message', (msg: { __ipcLog?: IpcLog; __stats?: AccountStats[] }) => {
-                if (msg.__stats) {
-                    allAccountStats.push(...msg.__stats)
-                }
-
-                const log = msg.__ipcLog
-                if (log && typeof log.content === 'string') {
-                    const { webhook } = this.config
-                    const { content, level } = log
-
-                    if (webhook.discord?.enabled && webhook.discord.url) {
-                        sendDiscord(webhook.discord.url, content, level)
-                    }
-                    if (webhook.ntfy?.enabled && webhook.ntfy.url) {
-                        sendNtfy(webhook.ntfy, content, level)
-                    }
-                    if (webhook.telegram?.enabled && webhook.telegram.botToken && webhook.telegram.chatId) {
-                        sendTelegram(webhook.telegram, content, level)
-                    }
-                }
-            })
-        }
-
         const onWorkerExit = async (worker: Worker, code?: number, signal?: string): Promise<void> => {
             const { pid } = worker.process
 
@@ -472,6 +441,20 @@ export class MicrosoftRewardsBot {
             )
 
             if (this.activeWorkers <= 0) {
+                for (const account of this.accounts) {
+                    if (!allAccountStats.some(stat => stat.email === account.email)) {
+                        allAccountStats.push({
+                            email: account.email,
+                            initialPoints: 0,
+                            finalPoints: 0,
+                            collectedPoints: 0,
+                            duration: 0,
+                            success: false,
+                            error: 'Worker 中断，账号未完成'
+                        })
+                    }
+                }
+                hadWorkerFailure ||= allAccountStats.some(stat => !stat.success)
                 const totalCollectedPoints = allAccountStats.reduce((sum, s) => sum + s.collectedPoints, 0)
                 const totalInitialPoints = allAccountStats.reduce((sum, s) => sum + s.initialPoints, 0)
                 const totalFinalPoints = allAccountStats.reduce((sum, s) => sum + s.finalPoints, 0)
@@ -503,6 +486,41 @@ export class MicrosoftRewardsBot {
             const pid = worker.process?.pid
             this.logger.warn('main', 'CLUSTER-WORKER-DISCONNECT', `worker ${pid ?? '?'} 已断开连接`)
         })
+
+        for (const [chunkIndex, chunk] of accountChunks.entries()) {
+            if (chunkIndex > 0) {
+                await this.waitBeforeNextAccount(chunk[0]?.email)
+            }
+
+            const worker = cluster.fork()
+            worker.send?.({ chunk, runStartTime })
+
+            worker.on('message', (msg: { __ipcLog?: IpcLog; __stats?: AccountStats[] }) => {
+                if (msg.__stats) {
+                    for (const stat of msg.__stats) {
+                        const index = allAccountStats.findIndex(account => account.email === stat.email)
+                        if (index < 0) allAccountStats.push(stat)
+                        else allAccountStats[index] = stat
+                    }
+                }
+
+                const log = msg.__ipcLog
+                if (log && typeof log.content === 'string') {
+                    const { webhook } = this.config
+                    const { content, level } = log
+
+                    if (webhook.discord?.enabled && webhook.discord.url) {
+                        sendDiscord(webhook.discord.url, content, level)
+                    }
+                    if (webhook.ntfy?.enabled && webhook.ntfy.url) {
+                        sendNtfy(webhook.ntfy, content, level)
+                    }
+                    if (webhook.telegram?.enabled && webhook.telegram.botToken && webhook.telegram.chatId) {
+                        sendTelegram(webhook.telegram, content, level)
+                    }
+                }
+            })
+        }
     }
 
     private runWorker(runStartTimeFromMaster?: number): void {
@@ -548,8 +566,9 @@ export class MicrosoftRewardsBot {
 
         const lines: string[] = [
             `每日积分摘要 | ${timestamp}`,
-            `状态: ${hadWorkerFailure ? '异常' : '完成'}`,
+            `状态: ${hadWorkerFailure || accountStats.some(stat => !stat.success) ? '异常' : '完成'}`,
             `账户数: ${accountStats.length}`,
+            `成功: ${accountStats.filter(stat => stat.success).length} | 失败/未完成: ${accountStats.filter(stat => !stat.success).length}`,
             `总收集积分: +${totalCollectedPoints}`,
             `原始总计: ${totalInitialPoints} → 新总计: ${totalFinalPoints}`,
             `总运行时间: ${totalDurationMinutes}分钟`
@@ -716,6 +735,8 @@ export class MicrosoftRewardsBot {
                             ? flowError.replace(/\r?\n/g, ' ').slice(0, 120)
                             : '流程失败（未捕获到错误详情）'
 
+                    this.logger.error('main', 'ACCOUNT-ERROR', `${accountEmail} | 错误=${errorDetail}`)
+
                     accountStats.push({
                         email: accountEmail,
                         initialPoints: 0,
@@ -744,6 +765,8 @@ export class MicrosoftRewardsBot {
                     error: error instanceof Error ? error.message : String(error)
                 })
             }
+            // Report each completed account before another account can crash this worker.
+            if (!cluster.isPrimary && process.send) process.send({ __stats: [accountStats[accountStats.length - 1]] })
         }
 
         if (this.config.clusters <= 1 && cluster.isPrimary) {
@@ -767,7 +790,7 @@ export class MicrosoftRewardsBot {
 
             if (!hadFailure) markRunSucceeded()
             this.finishOverall(hadFailure)
-            process.exit(0)
+            process.exit(hadFailure ? 1 : 0)
         }
 
         return accountStats

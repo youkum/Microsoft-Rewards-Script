@@ -6,8 +6,8 @@ control and observe the Microsoft Rewards Script.
 The API can:
 
 - start, stop, restart, and remotely shut down the bot process;
-- run every configured account, one specific account, or all accounts except a
-  selected set;
+- run every configured account, one specific account, a selected set, or all accounts
+  except a selected set; retry failed/unfinished accounts from the latest task run;
 - authenticate and save sessions for one account without running Rewards tasks;
 - expose live process status and point totals;
 - stream structured logs over Server-Sent Events (SSE);
@@ -21,7 +21,7 @@ The API can:
 
 The HTTP server uses Node.js built-ins; proxy tests use the project's proxy-agent
 dependencies. API scripts follow the project's ESM `.js` convention. Current
-changes and verification scope are recorded in [the 2026-11-25 notes](../../RELEASE_NOTES_20261125.md).
+changes and verification scope are recorded in [the 2026-12-03 notes](../../RELEASE_NOTES_20261203.md).
 
 ---
 
@@ -633,6 +633,8 @@ about the most recently finished child process.
 
 ### `GET /points`
 
+`accountsCompleted` counts accounts with a final success/failure result; `accountsSeen` counts accounts that started. Accounts registered for this run but not yet started have `done: false` and `inProgress: false`. `retryAccounts` contains current `{ index, email }` entries eligible for retry from the latest persisted task run, even after an API restart. Retry controls should be disabled while the process is active.
+
 This is the preferred polling endpoint for a live points widget. It presents a
 smaller, point-focused view than `/status`.
 
@@ -1089,6 +1091,13 @@ account win/points statistics exclude them. Authentication or upstream verificat
 failure does not save an unverified session, and browser cleanup does not replace
 the previous saved session on failure.
 
+The login state machine allows 25 checks, including success on the final check.
+An exhausted login reports `Login timeout: exceeded maximum iterations` with the
+check count, last detected state, and page hostname/path. URL credentials, query
+parameters, and fragments are omitted. Inspect preceding state and authentication
+network logs to diagnose the stalled step; `globalTimeout` does not change this
+iteration limit.
+
 ### `GET /points/history`
 
 Persistent run history backed by `config/points-history.jsonl` (one JSON line
@@ -1290,14 +1299,23 @@ created. The run may still briefly be in the `starting` state.
 
 Supported body fields:
 
-| Field                    | Type                   | Description                                                                            |
-| ------------------------ | ---------------------- | -------------------------------------------------------------------------------------- |
-| `accountIndex`           | positive integer       | Run only one configured `ACCOUNT_<N>` slot.                                            |
-| `excludedAccountIndexes` | positive integer array | Run every configured account except these slots.                                       |
-| `args`                   | string array           | Replace the API's default child-process arguments for this run.                        |
-| `env`                    | object                 | Add child-process-only environment overrides. Requires `API_ALLOW_ENV_OVERRIDES=true`. |
+| Field                    | Type                   | Description                                                                                    |
+| ------------------------ | ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `accountIndexes`         | positive integer array | Run a non-empty selection of configured slots, in configuration order; duplicates are ignored. |
+| `retryFailed`            | `true`                 | Retry failed/unfinished accounts from the latest persisted task run, matched by current email. |
+| `accountIndex`           | positive integer       | Run only one configured `ACCOUNT_<N>` slot.                                                    |
+| `excludedAccountIndexes` | positive integer array | Run every configured account except these slots.                                               |
+| `args`                   | string array           | Replace the API's default child-process arguments for this run.                                |
+| `env`                    | object                 | Add child-process-only environment overrides. Requires `API_ALLOW_ENV_OVERRIDES=true`.         |
 
-`accountIndex` and `excludedAccountIndexes` are mutually exclusive.
+`accountIndex`, `accountIndexes`, `excludedAccountIndexes`, and `retryFailed` are mutually exclusive.
+`accountIndexes` rejects empty arrays, non-integer values and unconfigured slots (400).
+Both start and restart return `selectedAccounts: [{ index, email }]` using original configured slots.
+
+For example, `POST /start` with `{"accountIndexes":[4,5,6]}` runs only those accounts.
+`POST /start` with `{"retryFailed":true}` recomputes candidates on the server from the latest non-login task record. It skips successful and deleted accounts, includes failures, interrupted accounts and accounts not yet started, and returns 400 if there are no candidates. Maintenance login does not replace the retry source. The UI exposes these actions as **运行选中账号** in account management and **重试失败/未完成账号** in the overview.
+
+Completed child-process records persist in `config/run-history.json`; pending accounts remain in the record but do not increase lifetime run counts or reset success streaks. The retry list survives API restarts when the source record is still retained. Abrupt API/host termination may lose the current unfinalized run. Retry starts the configured tasks for each selected account; it does not resume within an activity. Filtered runs do not read/write the global all-accounts daily completion marker (`humanize.skipWhenCompletedToday`). Pending entries do not overwrite prior balances in points reports or notification forecasts. Summary notifications cover only the current selection with success/failure counts; forced termination does not automatically resend a summary.
 
 #### Start all configured accounts
 
@@ -1550,7 +1568,7 @@ Stopping while idle returns `409 Conflict` with code `NOT_RUNNING`.
 ### `POST /restart`
 
 Stops the current run if necessary and then starts a new run. It accepts the
-same `accountIndex`, `excludedAccountIndexes`, `args`, and `env` fields as
+same `accountIndex`, `accountIndexes`, `excludedAccountIndexes`, `retryFailed`, `args`, and `env` fields as
 `/start`, plus `force` for the stop phase.
 
 **cURL**

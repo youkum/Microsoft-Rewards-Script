@@ -70,6 +70,28 @@ test('readPointsHistory on a missing file returns empty aggregates', () => {
     assert.deepEqual(data.totals, { runs: 0, collected: 0, successes: 0 })
 })
 
+test('waiting accounts remain in records without replacing their prior balance or counting as another run', t => {
+    const root = makeRoot()
+    t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 }))
+    appendRunRecord(
+        root,
+        record(new Date(Date.now() - 60000).toISOString(), 12, [
+            { email: 'waiting@example.test', success: true, collected: 12, balance: 112 }
+        ])
+    )
+    appendRunRecord(
+        root,
+        record(new Date().toISOString(), 0, [
+            { email: 'waiting@example.test', started: false, success: null, collected: 0, balance: null }
+        ])
+    )
+    const history = readPointsHistory(root)
+    assert.equal(history.records[0].accounts[0].started, false)
+    assert.equal(history.perAccount[0].runs, 1)
+    assert.equal(history.perAccount[0].lastBalance, 112)
+    assert.equal(history.perAccount[0].lastCollected, 12)
+})
+
 test('appendRunRecord rotates oversized files', () => {
     const root = makeRoot()
     const filePath = path.join(root, 'config', 'points-history.jsonl')

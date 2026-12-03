@@ -124,6 +124,7 @@ function buildRewardForecast({
         }
         const day = dayNumber(localDate(formatter, when))
         for (const account of record.accounts) {
+            if (account?.started === false && account.success == null) continue
             const balance = points(account?.balance)
             const earned = points(account?.collected)
             if (balance === null && earned === null) continue

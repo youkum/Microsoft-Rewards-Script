@@ -608,6 +608,9 @@ td .btn {
 .dot.blue {
     background: #8380cf;
 }
+.btn[hidden] {
+    display: none;
+}
 .btn {
     display: inline-flex;
     align-items: center;

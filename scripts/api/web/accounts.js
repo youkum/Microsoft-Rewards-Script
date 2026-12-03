@@ -56,6 +56,25 @@ export function createAccountsView({ api, state, toast }) {
     let closeActiveModal = null
     let active = () => false
     let refreshVersion = 0
+    const selectedIndexes = new Set()
+    let visibleAccounts = []
+    let launching = false
+    function updateSelection() {
+        const button = document.getElementById('acc-run-selected')
+        if (button) {
+            button.textContent = `运行选中账号 (${selectedIndexes.size})`
+            button.disabled =
+                launching ||
+                !selectedIndexes.size ||
+                Boolean(state.runBusy) ||
+                Boolean(state.currentRun && state.currentRun.state !== 'idle')
+        }
+        const all = document.getElementById('acc-select-all')
+        if (all) {
+            all.checked = visibleAccounts.length > 0 && selectedIndexes.size === visibleAccounts.length
+            all.indeterminate = selectedIndexes.size > 0 && !all.checked
+        }
+    }
     function dispose() {
         closeActiveModal?.(false)
         active = () => false
@@ -63,6 +82,8 @@ export function createAccountsView({ api, state, toast }) {
     }
     // ────────────────────────── 账号管理 ──────────────────────────
     async function viewAccounts() {
+        selectedIndexes.clear()
+        visibleAccounts = []
         const main = document.getElementById('main')
         main.innerHTML = ''
         active = pageGuard(state, main)
@@ -76,6 +97,38 @@ export function createAccountsView({ api, state, toast }) {
                     { class: 'btn primary', disabled: !writable, onclick: () => openAccountModal(null) },
                     icon('plus'),
                     '新增账号'
+                )
+            ),
+            h(
+                'div',
+                { class: 'section-heading' },
+                h('p', { class: 'hint' }, '勾选需要运行的账号；按账号配置顺序执行。'),
+                h(
+                    'button',
+                    {
+                        class: 'btn primary',
+                        id: 'acc-run-selected',
+                        disabled: true,
+                        onclick: async event => {
+                            if (launching || event.currentTarget.disabled || !active()) return
+                            const isCurrent = active
+                            const indexes = [...selectedIndexes]
+                            launching = true
+                            updateSelection()
+                            try {
+                                await api('/start', { method: 'POST', body: { accountIndexes: indexes } })
+                                if (!isCurrent()) return
+                                toast(`已启动 ${indexes.length} 个选中账号`, 'success')
+                                location.hash = '#/dashboard'
+                            } catch (err) {
+                                if (isCurrent()) toast(err.message, 'error')
+                            } finally {
+                                launching = false
+                                if (isCurrent()) updateSelection()
+                            }
+                        }
+                    },
+                    '运行选中账号 (0)'
                 )
             ),
             h(
@@ -109,7 +162,12 @@ export function createAccountsView({ api, state, toast }) {
 
         if (!isCurrent() || version !== refreshVersion || document.getElementById('acc-table') !== wrap) return
         wrap.innerHTML = ''
+        visibleAccounts = data.accounts
+        for (const index of selectedIndexes) {
+            if (!visibleAccounts.some(account => account.index === index)) selectedIndexes.delete(index)
+        }
         if (!data.accounts.length) {
+            updateSelection()
             wrap.append(
                 emptyState('还没有添加账号', '点击「新增账号」开始配置，也可以继续使用环境文件中的账号。', 'users')
             )
@@ -126,6 +184,24 @@ export function createAccountsView({ api, state, toast }) {
                     h(
                         'tr',
                         {},
+                        h(
+                            'th',
+                            {},
+                            h('input', {
+                                type: 'checkbox',
+                                id: 'acc-select-all',
+                                'aria-label': '全选账号',
+                                onchange: event => {
+                                    const checked = event.target.checked
+                                    for (const account of visibleAccounts) {
+                                        if (checked) selectedIndexes.add(account.index)
+                                        else selectedIndexes.delete(account.index)
+                                        document.getElementById(`acc-select-${account.index}`).checked = checked
+                                    }
+                                    updateSelection()
+                                }
+                            })
+                        ),
                         ['#', '邮箱', '配置', '语言/地区', '代理', '来源', '近期战绩', '操作'].map(x => h('th', {}, x))
                     )
                 ),
@@ -147,6 +223,21 @@ export function createAccountsView({ api, state, toast }) {
                         return h(
                             'tr',
                             {},
+                            h(
+                                'td',
+                                {},
+                                h('input', {
+                                    type: 'checkbox',
+                                    id: `acc-select-${account.index}`,
+                                    'aria-label': `选择 ${account.email}`,
+                                    checked: selectedIndexes.has(account.index),
+                                    onchange: event => {
+                                        if (event.target.checked) selectedIndexes.add(account.index)
+                                        else selectedIndexes.delete(account.index)
+                                        updateSelection()
+                                    }
+                                })
+                            ),
                             h('td', {}, `ACCOUNT_${account.index}`),
                             h('td', { class: 'wrap' }, account.email),
                             h(
@@ -238,6 +329,7 @@ export function createAccountsView({ api, state, toast }) {
                 )
             )
         )
+        updateSelection()
     }
 
     async function startRunSingle(index) {
@@ -607,5 +699,5 @@ export function createAccountsView({ api, state, toast }) {
         }
     }
 
-    return { viewAccounts, dispose }
+    return { viewAccounts, dispose, updateStatus: updateSelection }
 }
