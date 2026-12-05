@@ -7,7 +7,7 @@ This repository contains the optimized China edition of Microsoft Rewards Script
 
 > **AI reviewers / new agents: start with [`AI-HANDOFF.md`](./AI-HANDOFF.md)** — it documents the current
 > points data-quality model, independent account login, persistent settings/history, proxy contracts, and verification scope.
-> Current user-facing changes and deployment steps are summarized in [`RELEASE_NOTES_20261203.md`](./RELEASE_NOTES_20261203.md).
+> Current user-facing changes and deployment steps are summarized in [`RELEASE_NOTES_20261205.md`](./RELEASE_NOTES_20261205.md).
 
 ## Essential Knowledge for AI Coding Agents
 
@@ -25,7 +25,8 @@ This repository contains the optimized China edition of Microsoft Rewards Script
 - `scripts/api/server.js`: HTTP API server powering the WebUI on port 3010.
 - `scripts/api/proxyTester.js`: Cancellable proxy CONNECT/TLS checks and fallback exit-IP services.
 - `scripts/api/web/accounts.js`: Full proxy address display and distinct connection/IP-query feedback.
-- `scripts/atomicFile.cjs` & `scripts/api/runHistory.js`: Config symlink preservation and persistent lifetime account statistics.
+- `scripts/atomicFile.cjs`, `scripts/api/envStore.js` & `scripts/api/runHistory.js`: Config symlink preservation, rolling account-file backups, and persistent lifetime account statistics.
+- `scripts/api/windowsScheduler.js`, `windows/tray/` & `windows/installer/`: Windows local scheduler, native tray, self-contained staging, and installer.
 - `compose.yaml` & `Dockerfile.cn`: Containerized orchestration with accelerated mirror support.
 
 ### 2. Modification Rules
@@ -38,5 +39,9 @@ This repository contains the optimized China edition of Microsoft Rewards Script
 6. **Do not modify `.env` or check in credentials, session cookies, production logs, or diagnostic artifacts**. Update `CHANGELOG.md` and relevant user/API/agent guidance alongside behavior changes.
 7. **Preserve Docker config links and lifetime statistics**. Config writes use `scripts/atomicFile.cjs` to replace the real target. `scripts/api/runHistory.js` persists bounded records and independent account totals; import retained legacy points history without double counting, and exclude login maintenance from totals. Back up the old container's active root config before recreating it. Verify repeated restarts with synthetic settings/history and retain mounted `config/` and `sessions/`.
 8. **Keep proxy addresses and connection outcomes accurate**. Use `formatProxyAddress()` for full protocol/host/effective-port display, with credentials removed. HTTP CONNECT can access HTTPS targets; `https://` means a TLS proxy endpoint. Own handshake socket errors and cancellation. Return `IP_ECHO_UNAVAILABLE` when Bing is reachable but no echo IP was obtained. Run proxy, HTTP and WebUI regression tests when these paths change.
+
+9. **Keep account identity and Windows stop semantics stable**. Lifetime/history joins use case-insensitive email keys while preserving display casing. Windows normal stop must attempt process-tree termination without `/F`; reserve `/F` for explicit force or timeout.
+10. **Refresh account-file recovery data**. Each successful `config/accounts.env` write refreshes `.bak`, and unreadable primary files fall back to the latest backup. Never log, commit, or package the credential contents.
+11. **Treat Windows as a first-class target without changing Linux data contracts**. The tray sets `MRS_APP_DIR` and `MRS_DATA_DIR`; Windows schedules return `application: "windows-scheduler"`, while Linux Docker continues to use cron. Run Go tray tests and Windows package smoke checks when those files change.
 
 AI handoff uses the current checkout and repository documentation. The standalone offline AI distribution has been withdrawn.

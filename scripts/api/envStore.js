@@ -49,6 +49,15 @@ export function readEnvFile(filePath) {
         throw err
     }
 }
+function readRecoverableEnvFile(filePath) {
+    try {
+        return readEnvFile(filePath)
+    } catch (primaryError) {
+        const backup = readEnvFile(`${filePath}.bak`)
+        if (backup !== null) return backup
+        throw primaryError
+    }
+}
 
 function writeEnvFileAtomic(filePath, content) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 })
@@ -61,21 +70,31 @@ function writeEnvFileAtomic(filePath, content) {
             if (err.code !== 'ENOENT') throw err
         }
     }
-    if (fs.existsSync(filePath) && !fs.existsSync(backup)) {
-        // Create with restrictive permissions before copying any secret bytes.
-        const fd = fs.openSync(backup, 'wx', 0o600)
+    const suffix = `${process.pid}-${crypto.randomBytes(12).toString('hex')}`
+    const tmp = `${filePath}.tmp-${suffix}`
+    const backupTmp = `${backup}.tmp-${suffix}`
+    const copyRestricted = (source, target) => {
+        const fd = fs.openSync(target, 'wx', 0o600)
         try {
-            fs.writeFileSync(fd, fs.readFileSync(filePath))
+            fs.writeFileSync(fd, fs.readFileSync(source))
         } finally {
             fs.closeSync(fd)
         }
     }
-    const tmp = `${filePath}.tmp-${process.pid}-${crypto.randomBytes(12).toString('hex')}`
     try {
+        if (fs.existsSync(filePath)) {
+            copyRestricted(filePath, backupTmp)
+            fs.renameSync(backupTmp, backup)
+        }
         fs.writeFileSync(tmp, content, { encoding: 'utf-8', mode: 0o600, flag: 'wx' })
         fs.renameSync(tmp, filePath)
+        if (!fs.existsSync(backup)) {
+            copyRestricted(filePath, backupTmp)
+            fs.renameSync(backupTmp, backup)
+        }
     } finally {
         fs.rmSync(tmp, { force: true })
+        fs.rmSync(backupTmp, { force: true })
     }
 }
 
@@ -111,7 +130,7 @@ export function loadAccountPairs(projectRoot) {
     }
 
     const webFile = accountsEnvFilePath(projectRoot)
-    const webPairs = (readEnvFile(webFile) ?? []).filter(pair => ACCOUNT_KEY_RE.test(pair.key))
+    const webPairs = (readRecoverableEnvFile(webFile) ?? []).filter(pair => ACCOUNT_KEY_RE.test(pair.key))
     const webSlots = new Set(webPairs.map(pair => ACCOUNT_KEY_RE.exec(pair.key)[1]))
 
     const merged = base.filter(pair => !webSlots.has(ACCOUNT_KEY_RE.exec(pair.key)[1]))
@@ -202,7 +221,7 @@ function accountFieldsToPairs(slot, fields) {
 
 function writeAccountPairs(projectRoot, mutate) {
     const filePath = accountsEnvFilePath(projectRoot)
-    const existing = readEnvFile(filePath) ?? []
+    const existing = readRecoverableEnvFile(filePath) ?? []
     const others = existing.filter(pair => !ACCOUNT_KEY_RE.test(pair.key)) // future-proof: keep non-account lines
     const next = mutate(existing.filter(pair => ACCOUNT_KEY_RE.test(pair.key)))
     writeEnvFileAtomic(filePath, serializePairs([...next, ...others]))

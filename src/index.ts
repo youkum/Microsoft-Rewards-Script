@@ -13,8 +13,7 @@ import type { PageSnapshot } from './browser/ReactFunc'
 
 import { IpcLog, Logger, formatLocalTimestamp } from './logging/Logger'
 import Utils, { isBrowserClosedError } from './util/Utils'
-import { loadAccounts, loadConfig } from './util/Load'
-import { getProjectRoot } from './util/ConfigSync'
+import { getDataRoot, loadAccounts, loadConfig } from './util/Load'
 import { buildRewardForecast, formatRewardForecast } from '../scripts/rewardForecast.cjs'
 import { readForecastHistory } from '../scripts/forecastHistory.cjs'
 import { closeSessionStore, loadResolvedRegion, saveResolvedRegion } from './util/SessionStore'
@@ -602,7 +601,7 @@ export class MicrosoftRewardsBot {
 
         try {
             const forecast = buildRewardForecast({
-                records: readForecastHistory(getProjectRoot(__dirname)),
+                records: readForecastHistory(getDataRoot()),
                 accounts: accountStats,
                 // Failed flows use placeholder zero balances; do not overwrite
                 // the last known balance with those placeholders.

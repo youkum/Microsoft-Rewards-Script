@@ -19,12 +19,25 @@ function fixture(t) {
 
 const config = { sessionPath: 'sessions', clusters: 1, workers: { doDesktopSearch: true } }
 
+function createSymlinkOrSkip(t, target, linkPath) {
+    try {
+        fs.symlinkSync(target, linkPath)
+        return true
+    } catch (error) {
+        if (process.platform === 'win32' && ['EPERM', 'EACCES'].includes(error?.code)) {
+            t.skip('Windows symlink privilege is unavailable')
+            return false
+        }
+        throw error
+    }
+}
+
 test('API and compiled config sync preserve the Docker symlink, backups and settings after relinking', t => {
     const root = fixture(t)
     const mounted = path.join(root, 'config', 'config.json')
     const link = path.join(root, 'config.json')
     writeJsonAtomic(mounted, config)
-    fs.symlinkSync(mounted, link)
+    if (!createSymlinkOrSkip(t, mounted, link)) return
     const saved = { ...config, webhook: { serverchan: { enabled: true, token: 'synthetic-token' } } }
     assert.equal(writeConfigAtomic(root, saved), mounted)
     assert.ok(fs.lstatSync(link).isSymbolicLink())
@@ -35,7 +48,7 @@ test('API and compiled config sync preserve the Docker symlink, backups and sett
     sync.writeConfigAtomic(link, next)
     assert.ok(fs.lstatSync(link).isSymbolicLink())
     fs.unlinkSync(link)
-    fs.symlinkSync(mounted, link) // Same relinking as a container restart.
+    if (!createSymlinkOrSkip(t, mounted, link)) return // Same relinking as a container restart.
     assert.deepEqual(readConfig(root).data, next)
     assert.deepEqual(JSON.parse(fs.readFileSync(`${mounted}.bak`, 'utf8')), saved)
     if (process.platform !== 'win32') {
@@ -48,7 +61,7 @@ test('atomic config writer supports standalone files and dangling relative symli
     const root = fixture(t)
     assert.equal(writeConfigAtomic(root, config), path.join(root, 'config.json'))
     fs.unlinkSync(path.join(root, 'config.json'))
-    fs.symlinkSync('config/config.json', path.join(root, 'config.json'))
+    if (!createSymlinkOrSkip(t, 'config/config.json', path.join(root, 'config.json'))) return
     writeConfigAtomic(root, config)
     assert.ok(fs.lstatSync(path.join(root, 'config.json')).isSymbolicLink())
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'config', 'config.json'), 'utf8')), config)
@@ -175,4 +188,22 @@ test('pending accounts survive history reload without increasing their run count
     assert.equal(waiting.successStreak, 1)
     assert.equal(waiting.totalCollected, 10)
     assert.equal(store.getHistory()[0].accounts[2].started, false)
+})
+test('persisted lifetime totals merge an account when email casing changes', t => {
+    const root = fixture(t)
+    const store = new RunHistoryStore(root)
+    store.append({
+        startedAt: '2026-12-01T00:00:00Z',
+        endedAt: '2026-12-01T01:00:00Z',
+        accounts: [{ email: 'User@Example.test', collected: 10, success: true }]
+    })
+    store.append({
+        startedAt: '2026-12-02T00:00:00Z',
+        endedAt: '2026-12-02T01:00:00Z',
+        accounts: [{ email: 'user@example.test', collected: 15, success: true }]
+    })
+    const [stats] = store.getAccounts([{ index: 1, email: 'USER@example.test', emailKey: 'USER@example.test' }])
+    assert.equal(stats.runs, 2)
+    assert.equal(stats.totalCollected, 25)
+    assert.equal(stats.successStreak, 2)
 })

@@ -1,10 +1,10 @@
 # 开发、验证与升级
 
-当前入口为 `V4-china` 源码、[2026-12-03 更新说明](RELEASE_NOTES_20261203.md) 与 [AI 交接指南](AI-HANDOFF.md)。离线 AI 分发包已撤下，依赖与浏览器按本指南安装。
+当前入口为 `V4-china` 源码、[2026-12-05 更新说明](RELEASE_NOTES_20261205.md) 与 [AI 交接指南](AI-HANDOFF.md)。离线 AI 分发包已撤下，依赖与浏览器按本指南安装。
 
 ## 平台范围与验证状态
 
-当前容器目标为 Linux x86-64 (`linux/amd64`) 和 ARM64 (`linux/arm64`)，使用 Node.js 24 + Debian Bookworm/glibc。32 位 x86、ARMv7、Alpine/musl 不在这次支持范围内。Windows x64 可以本地构建；ARM64 推荐使用 Linux 容器，本次没有验证 Windows ARM 或 macOS ARM 的原生运行。
+当前容器目标为 Linux x86-64 (`linux/amd64`) 和 ARM64 (`linux/arm64`)，使用 Node.js 24 + Debian Bookworm/glibc。32 位 x86、ARMv7、Alpine/musl 不在这次支持范围内。Windows x64 除本地源码运行外，还提供 `windows/` 自包含托盘安装版；安装包内嵌 Node、生产依赖和 Chromium。本次没有验证 Windows ARM 或 macOS ARM 的原生运行。
 
 两个 Dockerfile 都按目标架构安装 npm optional 原生包，并由锁定版本的 Patchright CLI 安装 Chromium headless shell 和系统库。不要跨架构复制 `node_modules` 或浏览器缓存。
 
@@ -29,7 +29,16 @@ npm run benchmark:api
 
 格式检查由 `Validate` 和 PR 的 `Formatting Check` 执行；合入 `V4-china` 后，`Formatting Repair` 工作流运行 `npm run format`，有差异时向同一分支创建或更新修复 PR。自动创建 PR 需要在仓库 Actions 设置中允许 GitHub Actions 创建和批准拉取请求。使用默认 `GITHUB_TOKEN` 创建的 PR 不会自动触发其他 PR 工作流，审查前应手动运行 `Validate` 和 `Formatting Check` 并选择修复分支，或推送修复提交触发检查。
 
-`npm test` 自动包含 `scripts/api/*.test.js` 和 `scripts/api/web/*.test.js`。HTTP 合约测试复制代码到临时目录，使用假账号和有限本地 mock 进程。测试不需要真实凭证。
+`npm test` 自动包含 `scripts/api/*.test.js` 和 `scripts/api/web/*.test.js`。HTTP 合约测试复制代码到临时目录，使用假账号和有限本地 mock 进程。测试不需要真实凭证。没有 Windows 符号链接权限时，3 个 Docker 符号链接回归会显式跳过；Linux 发布检查仍必须执行这些用例。
+
+Windows x64 安装包和托盘验证：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\installer\build.ps1
+go test -count=1 -v .\windows\tray\...
+```
+
+默认构建先运行完整上游测试；本机权限暂不允许符号链接测试时可传入 `-SkipUpstreamTests`，但必须先在 Linux 或具备符号链接权限的环境补跑 `npm test`。产物位于 `windows\dist-installer\`。安装包归档可使用 Inno Unpacker 做逐文件完整性检查，解包后的托盘应返回 `4.3.3`、`application: "windows-scheduler"`，并成功启动内置 Chromium。
 
 `benchmark:api` 使用 100 个模拟账号、20 次历史记录，先断言优化前后响应相等，再比较中位数。一次 Windows x64 测量约为 22.8ms → 0.39ms；结果随硬件变化，不代表真实账号任务的运行时长。SSE 在线时每 5 秒只请求 `/points`；断线时恢复 `/status` 兜底。刷新控制器保证单个视图无并行刷新，并在退出或路由切换时取消请求和计时器。
 
@@ -73,7 +82,7 @@ npm run preview
 
 设置 `MRS_PERFORMANCE=true` 后追加 `PERF` 计时日志。仅输出静态阶段名、耗时、计数和错误标记，不包含账号、URL、搜索词或错误正文。默认关闭，不改变重试、任务顺序或间隔。构建后可执行 `npm run test:performance` 验证计时器语义。
 
-针对依赖漏洞升级 `zod`、`fast-xml-parser`、`adm-zip` 及兼容工具链补丁；本次更新后完整 `npm audit` 报告为 0。仍需在后续依赖更新时重新执行审计与回归测试。
+针对依赖漏洞升级 `zod`、`fast-xml-parser`、`adm-zip` 及兼容工具链补丁。`4.3.3` 的 `npm audit --omit=dev` 为 0；完整开发依赖图当前仍有 2 个可修复告警（`eslint` 链路的 `cross-spawn` critical 和 `minimatch` low），不进入运行时镜像。后续应升级开发依赖并重新执行审计与回归。
 
 ## 双架构自检
 
@@ -108,9 +117,9 @@ docker run --rm --init --network none --shm-size=256m --entrypoint node \
 3. 检查 `compose.override.yaml`：默认随 Compose 自动加载，要求 `.env` 配置 `API_TOKEN`；浏览器登录还需要 `DASHBOARD_PASSWORD`。可以用 `docker compose config --quiet` 检查插值，避免把完整配置输出到日志。
 4. 执行 `docker compose up -d --build`。默认 `RUN_ON_START=false` 且初始计划为空，先手动检查；已持久化的 `schedule.json` 仍优先，请在维护前停用已有调度。
 5. 检查健康状态、静态模块加载与登录，并确认账号/历史/配置数据保留。Web 文件改变后刷新页面；在账号管理使用“保存登录会话”验证认证及上游余额/额度读取，确认只选择该账号、每端保存并退出，积分历史不新增维护记录。普通积分任务另行验证。
-   代理相关更新后按 `Ctrl + F5` 刷新，核对完整地址与悬停文本，分别检查有效出口 IP、IP 查询不可用及连接失败三种结果，详见 [当前更新说明](RELEASE_NOTES_20261125.md)。
+   代理相关更新后按 `Ctrl + F5` 刷新，核对完整地址与悬停文本，分别检查有效出口 IP、IP 查询不可用及连接失败三种结果，详见 [当前更新说明](RELEASE_NOTES_20261205.md)。
 6. 回滚时使用此前记录的源码和镜像；如新版本更改了持久化格式，先停服务，再恢复相匹配的备份。2026-11-21 新增 `config/run-history.json`，旧版可忽略它，勿删除新统计文件。
 
 配置的原子写入共用 `scripts/atomicFile.cjs`，先解析真实路径再替换，禁止直接 rename 覆盖 Docker 符号链接。`runHistory.js` 将最近记录和独立账号累计统计写入一个快照；任务水位及同时间运行标识防止旧 JSONL 导入、备份恢复重复计数。积分报表仍单独按时间查询和轮转。修改这些逻辑时运行 `persistence.test.js` 与 HTTP 连续重启测试，验证小记录上限、历史轮转、登录隔离、备份损坏及设置保留；不要用生产账号或通知作为测试数据。
 
-发布工作流只在 `V4-china` 上发布，等待完整验证（包括四个容器检查）后才构建并推送双架构中国版镜像。发布前拒绝重复版本，发布后核验镜像 digest、amd64/arm64 子镜像的 revision 与当前提交一致，再创建 GitHub Release。修复或发布中断后的重发应提升版本，不能把当前源码关联到已有旧镜像。现有四段版本号仅用于维护分支和旧标签；正式发布工作流要求未占用的 `major.minor.patch` 稳定版本。
+发布工作流只在 `V4-china` 上发布，目标是等待完整验证后才构建并推送双架构中国版镜像。当前 fork 的 Actions 因使用规模被暂停，云端工作流无法执行；推送源码不等于 CI 已通过。重新启用后必须对目标提交补跑 `amd64`/`arm64` × `Dockerfile`/`Dockerfile.cn` 四个原生容器任务，并核对镜像 digest 与 OCI revision。`4.3.3` 起版本恢复为有效 `major.minor.patch`；修复或发布中断后的重发应提升版本，不能把当前源码关联到已有旧镜像。

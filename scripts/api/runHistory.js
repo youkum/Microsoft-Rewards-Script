@@ -21,6 +21,39 @@ function key(record) {
     return JSON.stringify([record.mode, record.startedAt, record.endedAt])
 }
 
+function normalizeEmailKey(value) {
+    return String(value ?? '')
+        .trim()
+        .toLowerCase()
+}
+
+function consolidateAccountStats(stats) {
+    const groups = new Map()
+    for (const stat of stats) {
+        const key = normalizeEmailKey(stat.email)
+        if (!groups.has(key)) groups.set(key, [])
+        groups.get(key).push(stat)
+    }
+    return [...groups.values()].map(group => {
+        if (group.length === 1) return group[0]
+        const ordered = [...group].sort(
+            (a, b) => (Date.parse(a.lastRunAt ?? '') || 0) - (Date.parse(b.lastRunAt ?? '') || 0)
+        )
+        let combined = { ...ordered[0] }
+        for (const next of ordered.slice(1)) {
+            const continuesStreak = (next.successStreak ?? 0) === (next.runs ?? 0)
+            combined = {
+                ...next,
+                runs: (combined.runs ?? 0) + (next.runs ?? 0),
+                totalCollected: (combined.totalCollected ?? 0) + (next.totalCollected ?? 0),
+                successStreak: continuesStreak
+                    ? (combined.successStreak ?? 0) + (next.successStreak ?? 0)
+                    : (next.successStreak ?? 0)
+            }
+        }
+        return combined
+    })
+}
 function emptyState() {
     return { version: 1, runs: [], accountStats: [], taskWatermark: null, watermarkKeys: [] }
 }
@@ -45,6 +78,7 @@ function readState(file) {
         (state.taskWatermark !== null && !Number.isFinite(Date.parse(state.taskWatermark)))
     )
         throw new Error('Invalid persisted run history')
+    state.accountStats = consolidateAccountStats(state.accountStats)
     return state
 }
 
@@ -91,7 +125,7 @@ export class RunHistoryStore {
         if (record.mode !== 'login') {
             if (state.taskWatermark && record.endedAt < state.taskWatermark) return false
             if (record.endedAt === state.taskWatermark && state.watermarkKeys.includes(id)) return false
-            const stats = new Map(state.accountStats.map(stat => [stat.email, stat]))
+            const stats = new Map(state.accountStats.map(stat => [normalizeEmailKey(stat.email), stat]))
             // Reuse the account result contract for last/error/activity fields.
             const accounts = record.accounts.filter(
                 account =>
@@ -104,8 +138,9 @@ export class RunHistoryStore {
                 [{ ...record, accounts }]
             )
             accounts.forEach((account, index) => {
-                const previous = stats.get(account.email)
-                stats.set(account.email, {
+                const accountKey = normalizeEmailKey(account.email)
+                const previous = stats.get(accountKey)
+                stats.set(accountKey, {
                     email: account.email,
                     ...latest[index],
                     runs: (previous?.runs ?? 0) + 1,
@@ -141,9 +176,9 @@ export class RunHistoryStore {
     }
 
     getAccounts(accounts) {
-        const stats = new Map(this.state.accountStats.map(stat => [stat.email, stat]))
+        const stats = new Map(this.state.accountStats.map(stat => [normalizeEmailKey(stat.email), stat]))
         return mergeAccountStats(accounts, []).map(account => {
-            const { email, ...values } = stats.get(account.email) ?? {}
+            const { email, ...values } = stats.get(normalizeEmailKey(account.email)) ?? {}
             void email
             return { ...account, ...values }
         })

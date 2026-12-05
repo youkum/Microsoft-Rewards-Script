@@ -9,7 +9,7 @@ Microsoft Rewards Script (China Edition with WebUI Dashboard).
   A TypeScript & Patchright-based automated agent for Microsoft Rewards tasks, featuring regional points lookup with explicit data quality, an adaptive login state machine, and an embedded WebUI with independent account-session saving.
 
 > **Review/handoff note:** read [`AI-HANDOFF.md`](./AI-HANDOFF.md) before changing points, login, persistence, proxies, or API
-> behavior. Current multi-account execution, retry and deployment guidance is in [`RELEASE_NOTES_20261203.md`](./RELEASE_NOTES_20261203.md).
+> behavior. Current Windows packaging, persistence and deployment guidance is in [`RELEASE_NOTES_20261205.md`](./RELEASE_NOTES_20261205.md).
 > Keep [`CHANGELOG.md`](./CHANGELOG.md), user instructions, and the API contract synchronized. Handoff uses the current checkout and repository docs; the offline AI distribution has been withdrawn.
 
 ## Common Developer Commands
@@ -38,6 +38,9 @@ npm run test:preview
 # Format & Lint
 npm run lint
 npm run format
+
+# Windows tray tests and self-contained installer
+powershell -ExecutionPolicy Bypass -File windows\installer\build.ps1
 ```
 
 ## Architectural Guidelines
@@ -50,4 +53,6 @@ npm run format
   `积分已收集 | 获得积分=${collectedPoints} | 现余额=${finalPoints} | 账户=${accountEmail}`
 - **Browser Automation**: Always use Patchright with anti-fingerprinting. Avoid plain Playwright or Puppeteer.
 - **Gain Accounting**: Keep DEBUG responses diagnostic; reconcile INFO increments with cumulative search/reading summaries without double-counting. Search quota growth and check-in HTTP 200 do not by themselves prove balance credit.
+- **Persistence**: Account history joins email case-insensitively while keeping display case. `config/accounts.env` writes refresh `.bak` and can recover an unreadable primary file.
+- **Windows Runtime**: The tray sets `MRS_APP_DIR` and `MRS_DATA_DIR`; user data stays under `%LOCALAPPDATA%\MicrosoftRewardsAssistant`. Normal stop must not force `/F` before the API timeout.
 - **Private Data**: Never publish `.env`, credentials, cookies, production logs, or deployment diagnostics.

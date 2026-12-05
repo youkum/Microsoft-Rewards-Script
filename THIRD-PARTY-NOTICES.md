@@ -29,3 +29,10 @@
 | [zod](https://www.npmjs.com/package/zod)                                                   | MIT                                                                                                        |
 
 镜像还包含基础系统组件和 Patchright 安装的 Chromium。它们不适用本项目的 GPL 声明；保留各自的许可和版权声明。对外发布镜像时，应记录 digest 与构建提交（OCI revision），并提供与其一致的 GPL 对应源码及构建脚本。源码入口为 [本项目仓库](https://github.com/youkum/Microsoft-Rewards-Script)；分支首页不是某一镜像的固定源码地址。
+
+## Windows 安装包组件
+
+- 内置 Node.js 便携运行时：Node.js 使用 MIT 类许可，版权归 Node.js contributors 与 OpenJS Foundation；安装包保留应用级第三方声明，发布者应随最终分发包提供所选 Node.js 版本的 `LICENSE`。
+- `MicrosoftRewardsTray.exe` 使用 Go 构建并静态包含 Go 标准库；Go 使用 BSD-3-Clause 许可，版权归 The Go Authors。源码与许可见 [golang/go](https://github.com/golang/go)。
+- Windows 安装器由 Inno Setup 6 编译。Inno Setup 的版权及分发条款见 [官方许可](https://jrsoftware.org/files/is/license.txt)；构建工具不要求成为运行时依赖。
+- Patchright 下载的 Chromium、headless shell、FFmpeg 与 winldd 继续适用各自许可。最终安装包应保留这些组件随附的 LICENSE/NOTICE 文件。

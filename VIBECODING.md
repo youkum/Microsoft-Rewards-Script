@@ -5,7 +5,7 @@
 
 - **本项目仓库**: [youkum/Microsoft-Rewards-Script](https://github.com/youkum/Microsoft-Rewards-Script)
 - **主力维护分支**: `V4-china`
-- **当前交接入口**: [AI 交接指南](AI-HANDOFF.md)、[2026-12-03 更新说明](RELEASE_NOTES_20261203.md) 与 [开发验证指南](DEVELOPMENT.md)。离线 AI 分发包已撤下，接手使用当前源码和仓库文档。
+- **当前交接入口**: [AI 交接指南](AI-HANDOFF.md)、[2026-12-05 更新说明](RELEASE_NOTES_20261205.md) 与 [开发验证指南](DEVELOPMENT.md)。离线 AI 分发包已撤下，接手使用当前源码和仓库文档。
 - **一键克隆命令**:
     ```bash
     git clone -b V4-china https://github.com/youkum/Microsoft-Rewards-Script.git
@@ -66,6 +66,7 @@
   所有与页面交互、活动打卡、搜索执行、积分抓取的集中实现。
 - **认证中心**: `src/browser/auth/Login.ts`
   驱动完整的 Microsoft 登录流程，处理密码、无密码、TOTP 2FA 及安全提示页。
+- **Windows 安装版**: `windows/tray/` 提供原生托盘，`windows/installer/` 组装内嵌 Node/Chromium，`scripts/api/windowsScheduler.js` 执行本地 Cron；用户数据固定保存在 `%LOCALAPPDATA%\MicrosoftRewardsAssistant`。
 - **控制 API 与日志解析**: `scripts/api/`
   提供独立的 HTTP 服务 (`server.js`) 与日志正则提取器 (`logParser.js`)，将终端日志实时结构化并送达 WebUI 面板。
 

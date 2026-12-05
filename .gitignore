@@ -28,3 +28,10 @@ note
 !/scripts/tests/docker*.sh
 !/scripts/tests/docker*.test.*
 /docs
+
+# Windows packaging outputs and locally downloaded tooling
+/windows/build/
+/windows/dist-installer/
+/windows/.tools/
+__pycache__/
+*.py[cod]

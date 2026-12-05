@@ -7,7 +7,11 @@ import { getProjectRoot } from './ConfigSync'
 
 const DAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
 
-const STATE_FILE = path.join(getProjectRoot(), 'logs', 'last-success.txt')
+function getStateFile(): string {
+    const explicitData = process.env.MRS_DATA_DIR?.trim()
+    const baseDir = explicitData ? path.resolve(explicitData) : getProjectRoot()
+    return path.join(baseDir, 'logs', 'last-success.txt')
+}
 
 let bot: MicrosoftRewardsBot | null = null
 
@@ -37,7 +41,7 @@ export function shouldSkipRunToday(): boolean {
     if (!enabled() || !humanizeConfig()?.skipWhenCompletedToday) return false
 
     try {
-        return fs.readFileSync(STATE_FILE, 'utf8').trim() === todayKey()
+        return fs.readFileSync(getStateFile(), 'utf8').trim() === todayKey()
     } catch {
         return false
     }
@@ -46,8 +50,9 @@ export function shouldSkipRunToday(): boolean {
 export function markRunSucceeded(): void {
     if (process.env.ACCOUNTS_FILTERED === 'true') return
     try {
-        fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true })
-        fs.writeFileSync(STATE_FILE, todayKey())
+        const stateFile = getStateFile()
+        fs.mkdirSync(path.dirname(stateFile), { recursive: true })
+        fs.writeFileSync(stateFile, todayKey())
     } catch {
         // 状态文件写入失败不影响主流程
     }

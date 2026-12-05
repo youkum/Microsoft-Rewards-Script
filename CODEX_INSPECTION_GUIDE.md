@@ -2,7 +2,7 @@
 
 本文件用于复现验收，不是生产部署证明。项目关系及许可见 [第三方声明](THIRD-PARTY-NOTICES.md)，公开变更与发布状态分别见 [更新日志](CHANGELOG.md) 和 [GitHub Releases](https://github.com/youkum/Microsoft-Rewards-Script/releases)。
 
-当前操作范围与既有证据见 [2026-12-03 更新说明](RELEASE_NOTES_20261203.md)。AI 接手使用当前源码和 [AI 交接指南](AI-HANDOFF.md)，离线 AI 分发包已撤下。
+当前操作范围与既有证据见 [2026-12-05 更新说明](RELEASE_NOTES_20261205.md)。AI 接手使用当前源码和 [AI 交接指南](AI-HANDOFF.md)，离线 AI 分发包已撤下。
 
 ## 1. 构建与自动化验证
 
@@ -20,20 +20,21 @@ npm run lint
 npm run format:check
 ```
 
-`npm test` 包含 API 和 WebUI 单元测试；记录实际通过数及退出码，不固定测试数量。另在 [GitHub Actions](https://github.com/youkum/Microsoft-Rewards-Script/actions/workflows/validate.yml) 检查**相同提交**的两个 Dockerfile × amd64/arm64 容器任务。离线自检不访问 Rewards 或发送真实通知。
+`npm test` 包含 API 和 WebUI 单元测试；`4.3.3` 的 Windows 记录为 157 项中 154 通过、3 个无符号链接权限用例跳过、0 失败。Linux 发布必须补跑未跳过用例。目标提交应在 [GitHub Actions](https://github.com/youkum/Microsoft-Rewards-Script/actions/workflows/validate.yml) 检查两个 Dockerfile × amd64/arm64；当前 fork 的 Actions 因使用规模暂停，恢复后必须补跑，不能用本地构建冒充矩阵结果。离线自检不访问 Rewards 或发送真实通知。
 
-| 核验项               | 代码或证据                                                                                                                                       |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 单账号／排除账号隔离 | [账户环境构造](scripts/api/accounts.js) 与 [配置加载](src/util/Load.ts)；在隔离测试环境确认只选择预期槽位                                        |
-| 登录流程             | [登录状态机](src/browser/auth/Login.ts)；夹具或经批准的测试账号验证，区分读取保存会话和实际登录成功                                              |
-| 独立登录维护         | [运行入口](src/index.ts)、[进程管理](scripts/api/processManager.js)；核对单账号、平台、严格保存、退出与维护统计隔离                              |
-| 积分可信度与计数     | [区域映射](src/browser/FlyoutDashboard.ts)、[积分读取](src/browser/BrowserFunc.ts)、[日志解析](scripts/api/logParser.js)；核对未知数据与重复汇总 |
-| WebUI 与 API         | [API 文档](scripts/api/README.md) 与 [静态模块](scripts/api/web/)；检查控制台、鉴权、模块加载及 SSE                                              |
-| 代理测试与地址显示   | [代理测试](scripts/api/proxyTester.test.js) 与 [页面回归](scripts/api/web/ui.test.js)；核对完整地址、回显备用、握手断开和超时取消                |
-| 预测与通知           | [预测逻辑](scripts/rewardForecast.cjs)；先用不发送通知的预览，再单独记录经授权的送达验证                                                         |
-| 调度与回滚           | [容器入口](scripts/docker/entrypoint.sh)；用测试容器检查 cron 启停和无任务启动，生产中已保存的计划另行核对                                       |
+| 核验项               | 代码或证据                                                                                                                                                |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 单账号／排除账号隔离 | [账户环境构造](scripts/api/accounts.js) 与 [配置加载](src/util/Load.ts)；在隔离测试环境确认只选择预期槽位                                                 |
+| 登录流程             | [登录状态机](src/browser/auth/Login.ts)；夹具或经批准的测试账号验证，区分读取保存会话和实际登录成功                                                       |
+| 独立登录维护         | [运行入口](src/index.ts)、[进程管理](scripts/api/processManager.js)；核对单账号、平台、严格保存、退出与维护统计隔离                                       |
+| 积分可信度与计数     | [区域映射](src/browser/FlyoutDashboard.ts)、[积分读取](src/browser/BrowserFunc.ts)、[日志解析](scripts/api/logParser.js)；核对未知数据与重复汇总          |
+| WebUI 与 API         | [API 文档](scripts/api/README.md) 与 [静态模块](scripts/api/web/)；检查控制台、鉴权、模块加载及 SSE                                                       |
+| 代理测试与地址显示   | [代理测试](scripts/api/proxyTester.test.js) 与 [页面回归](scripts/api/web/ui.test.js)；核对完整地址、回显备用、握手断开和超时取消                         |
+| 预测与通知           | [预测逻辑](scripts/rewardForecast.cjs)；先用不发送通知的预览，再单独记录经授权的送达验证                                                                  |
+| 调度与回滚           | [容器入口](scripts/docker/entrypoint.sh)；用测试容器检查 cron 启停和无任务启动，生产中已保存的计划另行核对                                                |
+| Windows 托盘与调度   | [托盘](windows/tray/main.go)、[安装器](windows/installer/setup.iss) 与 [Windows 调度](scripts/api/windowsScheduler.js)；检查数据目录、停止语义和本地 Cron |
 
-配置/统计持久化需另外核对 [持久运行统计](scripts/api/runHistory.js) 与 [回归测试](scripts/api/persistence.test.js)，覆盖符号链接、配置、历史、累计值与登录隔离。
+配置/统计持久化需另外核对 [持久运行统计](scripts/api/runHistory.js) 与 [回归测试](scripts/api/persistence.test.js)，覆盖符号链接、配置、历史、大小写无关邮箱、累计值与登录隔离。账号文件新增测试还需确认 `accounts.env.bak` 每次写入刷新且主文件不可读时可恢复。
 
 ## 2. 多账号、积分与独立登录验收
 
@@ -50,9 +51,10 @@ npm run format:check
 
 用合成数据保存通知和积分配置，重启 API 并重建根配置链接，确认真实挂载文件及设置保留；设置小的 `API_RUN_HISTORY`，确认账号累计不随记录截断、JSONL 轮转或重复重启清零/双计。实际容器复验前先导出旧容器配置并停止活动任务、备份持久目录。只比较已结算记录，不宣称突然断电可恢复进行中的任务。
 
+Windows 安装版验收应检查：安装器归档完整；解包后的托盘 API 返回 `version: "4.3.3"`；`application: "windows-scheduler"`；内置 Chromium 可无头渲染；普通停止不附加 `/F`，强制停止或超时才附加；覆盖安装后 `%LOCALAPPDATA%\MicrosoftRewardsAssistant` 中的配置、会话和积分历史仍存在。自动化会话若不能写 `HKCU`，需在普通桌面会话补做快捷方式、开机启动与卸载测试。
 代理验收应覆盖裸 IP、HTTP、HTTPS、URL 内端口及独立端口覆盖、IPv6 和凭据脱敏。模拟 TLS 入口直接断开与目标 TLS EOF，多次调用真实代理测试 API 后确认控制器继续可用；用有效回显和“回显失败但 Bing 成功”分别确认出口 IP 与 `IP_ECHO_UNAVAILABLE` 提示。真实代理白名单应放行部署服务器出口，使用供应商实际入口协议。
 
-源码契约测试、模拟 HTTP/UI 与真实上游证据分别记录；当前变更及验证范围见 [更新日志](CHANGELOG.md) 与 [2026-11-25 更新说明](RELEASE_NOTES_20261125.md)，历史积分与登录修复见 [11 月 19 日说明](RELEASE_NOTES_20261119.md)。
+源码契约测试、模拟 HTTP/UI 与真实上游证据分别记录；当前变更及验证范围见 [更新日志](CHANGELOG.md) 与 [2026-12-05 更新说明](RELEASE_NOTES_20261205.md)，历史积分与登录修复见 [11 月 19 日说明](RELEASE_NOTES_20261119.md)。
 
 ## 3. 已运行实例的只读核验
 

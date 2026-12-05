@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import test from 'node:test'
-import { ProcessManager } from './processManager.js'
+import * as processManagerModule from './processManager.js'
+
+const { ProcessManager } = processManagerModule
 import { getRetryAccounts } from './accounts.js'
 
 test('process exit retains successful accounts and exposes failed, interrupted and never-started accounts for retry', async () => {
@@ -33,4 +35,9 @@ test('process exit retains successful accounts and exposes failed, interrupted a
     assert.equal(points.finished, true)
     assert.equal(points.accountsCompleted, 3)
     assert.ok(points.accounts.every(account => !account.inProgress))
+})
+test('Windows taskkill reserves force termination for an explicit SIGKILL', () => {
+    assert.equal(typeof processManagerModule.taskkillArgs, 'function')
+    assert.deepEqual(processManagerModule.taskkillArgs(1234, 'SIGTERM'), ['/pid', '1234', '/T'])
+    assert.deepEqual(processManagerModule.taskkillArgs(1234, 'SIGKILL'), ['/pid', '1234', '/T', '/F'])
 })

@@ -1,9 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { getDataRoot } from './lib.js'
 
 function resolveSessionDb(projectRoot, sessionPath) {
+    const dataRoot = getDataRoot(projectRoot)
     const candidates = [
+        ...(process.env.MRS_DATA_DIR ? [path.resolve(dataRoot, sessionPath, 'sessions.db')] : []),
         path.resolve(process.cwd(), sessionPath, 'sessions.db'),
         path.join(projectRoot, sessionPath, 'sessions.db'),
         path.join(projectRoot, 'dist', sessionPath, 'sessions.db'),

@@ -12,6 +12,7 @@ export function createSettingsViews({ api, state, toast }) {
         const writable = data.writable === true && state.me?.capabilities?.scheduleWrite === true
         let saving = false
         const demo = Boolean(state.me?.demo)
+        const isWinScheduler = data.application === 'windows-scheduler'
         const saveStatus = h('span', { class: 'hint', role: 'status' }, '尚未修改调度。')
         const savedSummary = h('p', { class: 'hint', role: 'status' })
         function showSavedSchedule(saved) {
@@ -36,7 +37,11 @@ export function createSettingsViews({ api, state, toast }) {
                     saving = true
                     for (const input of form.querySelectorAll('input')) input.disabled = true
                     setBusy(button, true, '正在保存…')
-                    saveStatus.textContent = demo ? '正在保存演示配置…' : '正在保存并应用 cron…'
+                    saveStatus.textContent = demo
+                        ? '正在保存演示配置…'
+                        : isWinScheduler
+                          ? '正在保存并应用本地定时调度…'
+                          : '正在保存并应用 cron…'
                     try {
                         const saved = await api('/schedule', {
                             method: 'PUT',
@@ -54,8 +59,12 @@ export function createSettingsViews({ api, state, toast }) {
                         saveStatus.textContent = demo
                             ? '演示调度已保存，仅保存在演示环境，不会执行真实 cron。'
                             : saved.enabled
-                              ? '调度已保存并应用到 cron。'
-                              : '调度已保存，cron 定时运行已停用。'
+                              ? isWinScheduler
+                                  ? '调度已保存并立即生效（保持后台托盘运行即可自动触发）。'
+                                  : '调度已保存并应用到 cron。'
+                              : isWinScheduler
+                                ? '调度已保存，定时自动运行已停用。'
+                                : '调度已保存，cron 定时运行已停用。'
                         toast(saveStatus.textContent, 'success')
                     } catch (err) {
                         if (current()) {
@@ -122,7 +131,9 @@ export function createSettingsViews({ api, state, toast }) {
                     { class: 'section-description' },
                     demo
                         ? '演示环境仅保存调度配置，不安装或运行真实 cron。'
-                        : '保存成功后立即应用容器内置 cron，按服务器时区执行。'
+                        : isWinScheduler
+                          ? '保存成功后立即应用 Windows 本地定时调度，保持托盘程序运行即可按本机时区自动执行。'
+                          : '保存成功后立即应用容器内置 cron，按服务器时区执行。'
                 ),
                 savedSummary,
                 form

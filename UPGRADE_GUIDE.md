@@ -14,6 +14,18 @@
 
 ## 2. 这次更新改变了什么
 
+### 2026-12-05：Windows 安装版、停止语义与账号统计修复
+
+`4.3.3` 将版本改为有效的 SemVer，并完成以下兼容升级：
+
+- Windows 普通停止先请求结束进程树，只有明确强制停止或超过 `API_STOP_TIMEOUT_MS` 后才追加 `/F`。升级后仍不要用强制关闭代替正常停机。
+- 账号战绩、运行历史、积分历史与补跑匹配使用大小写无关的内部邮箱键。修改邮箱大小写不再拆开累计；显示仍使用当前配置原文。
+- `config/accounts.env` 每次成功写入前刷新 `.bak`，首次创建也生成恢复快照；主文件不可读时读取最新备份。备份包含密码、TOTP 和代理凭据，必须与主文件同样保护。
+- Windows 安装版内嵌 Node、Chromium、生产依赖和托盘，使用 `%LOCALAPPDATA%\MicrosoftRewardsAssistant` 保存用户数据；覆盖安装保留 `.env`、`config/`、会话、通知、积分历史和运行记录。
+- Windows 本地调度由 `scripts/api/windowsScheduler.js` 执行，`GET /schedule` 返回 `application: "windows-scheduler"`。Linux Docker 继续使用 cron 并返回 `application: "cron"`。
+
+详见 [2026-12-05 更新说明](RELEASE_NOTES_20261205.md)。Linux 升级继续复用原 `.env`、`config/` 与 `sessions/`；Windows 覆盖安装继续复用用户数据目录。生产式升级应比较 `.env`、`config.json`、`accounts.env`、运行历史、积分历史和 `sessions.db` 的前后哈希，并确认升级后状态为 `idle`。
+
 ### 2026-12-03：多账号选择与失败补跑
 
 账号管理新增勾选与“运行选中账号”；总览根据最近一条已结算的积分任务，提供“重试失败/未完成账号”。补跑按邮箱匹配当前配置，跳过成功和已删除账号；仅登录记录不替换补跑来源。通知汇总本次所选账号结果，未执行账号不计运行次数或清空余额。详见 [2026-12-03 更新说明](RELEASE_NOTES_20261203.md)。
@@ -174,7 +186,7 @@ ssh -N -L 8890:127.0.0.1:8890 YOUR_SSH_USER@YOUR_SERVER
 ## 6. 更新与正式发布检查
 
 - [ ] 记录目标提交，完成审查及与改动相关的构建、测试、lint、格式检查；纯文档更新检查格式、链接和源码一致性。
-- [ ] 部署前确认目标提交的四个原生容器 CI job：`amd64` / `arm64` × `Dockerfile` / `Dockerfile.cn`。单一机器构建成功不代替矩阵验证。
+- [ ] 部署前确认目标提交的四个原生容器 CI job：`amd64` / `arm64` × `Dockerfile` / `Dockerfile.cn`。若 fork 的 Actions 因使用规模暂停，记录这一限制并使用本地构建、隔离容器、Windows 托盘测试和实际数据哈希作为补充证据；重新启用后仍应补跑矩阵。
 - [ ] 完成所需浏览器交互、独立登录、Linux cron 与故障恢复验收；通知送达单独验证，并确保已获发送授权。
 - [ ] 记录旧版本/镜像与原计划，准备维护窗口、停机快照和回滚演练，再进行部署。
 
@@ -248,6 +260,16 @@ docker compose logs --tail 30
 4. 成功后进程退出码为 0、面板恢复空闲，`/history` 可见 `mode: "login"`；积分历史及账号战绩不增加维护运行。失败应明确提示并退出，不覆盖旧会话；某端已保存而另一端失败时分别核对。
 5. 如需核验普通积分任务，再使用 **只跑此号**，分别检查实际余额变化与各项任务结果。保存登录会话成功不保证所有活动均可入账。
 6. 手动验收通过后再恢复需要的原调度，核对实际 cron 状态。
+
+### Windows 安装版升级
+
+1. 从托盘菜单退出后台任务和托盘程序，确认没有 `MicrosoftRewardsTray.exe`、内置 Node 或 Chromium 子进程。
+2. 完整备份 `%LOCALAPPDATA%\MicrosoftRewardsAssistant`；其中包含 `.env`、`config/`、`sessions.db`、积分历史、日志和通知配置。
+3. 运行新的 `MicrosoftRewardsAssistant-Setup-v<版本>.exe`，安装器只替换程序目录中的 `app/`、`node/` 和 `browsers/`。
+4. 启动托盘，确认 WebUI 版本、账号、代理、通知、积分历史、运行累计和调度都保留；Windows 调度界面应显示本地调度而非 Linux cron。
+5. 回滚时退出托盘程序，安装旧安装包并恢复同一时间点的用户数据目录快照。
+
+Windows 安装包默认不包含商业代码签名，SmartScreen 可能提示未知发布者；分发前如需签名，应在构建后使用独立受控证书完成，签名不改变用户数据格式。
 
 ## 8. 回滚：旧程序与匹配快照一起恢复
 

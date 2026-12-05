@@ -18,6 +18,11 @@ function safePathSegment(value: string, fallback: string): string {
     return sanitized || fallback
 }
 
+function getDiagnosticsBaseDir(): string {
+    const explicitData = process.env.MRS_DATA_DIR?.trim()
+    return explicitData ? path.resolve(explicitData) : process.cwd()
+}
+
 function unknownPageOutputDir(rawUrl: string, capturedAt: string, platform: string): string {
     let hostname = 'unknown-host'
     let pathname = 'root'
@@ -34,14 +39,14 @@ function unknownPageOutputDir(rawUrl: string, capturedAt: string, platform: stri
     const urlFolder = `${pathname}-${urlHash}`
     const captureFolder = `${capturedAt.replace(/[:.]/g, '-')}-${platform}`
 
-    return path.join(process.cwd(), 'diagnostics', 'unknown-login-pages', hostname, urlFolder, captureFolder)
+    return path.join(getDiagnosticsBaseDir(), 'diagnostics', 'unknown-login-pages', hostname, urlFolder, captureFolder)
 }
 
 export async function errorDiagnostic(page: Page, error: Error): Promise<void> {
     try {
         const timestamp = formatLocalTimestamp(new Date(), true).replace(/[:. ]/g, '-')
         const folderName = `error-${timestamp}`
-        const outputDir = path.join(process.cwd(), 'diagnostics', folderName)
+        const outputDir = path.join(getDiagnosticsBaseDir(), 'diagnostics', folderName)
 
         if (!page) {
             return

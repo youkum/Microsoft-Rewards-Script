@@ -293,7 +293,15 @@ test(
         const mounted = path.join(api.root, 'config', 'config.json')
         await fs.copyFile(link, mounted)
         await fs.unlink(link)
-        await fs.symlink(mounted, link)
+        try {
+            await fs.symlink(mounted, link)
+        } catch (error) {
+            if (process.platform === 'win32' && ['EPERM', 'EACCES'].includes(error?.code)) {
+                t.skip('Windows symlink privilege is unavailable')
+                return
+            }
+            throw error
+        }
         await api.json('/config', {
             method: 'PATCH',
             headers: tokenHeaders,
@@ -347,7 +355,15 @@ test(
         for (let cycle = 0; cycle < 2; cycle++) {
             await api.restart(async () => {
                 await fs.unlink(link)
-                await fs.symlink(mounted, link)
+                try {
+                    await fs.symlink(mounted, link)
+                } catch (error) {
+                    if (process.platform === 'win32' && ['EPERM', 'EACCES'].includes(error?.code)) {
+                        t.skip('Windows symlink privilege is unavailable')
+                        return
+                    }
+                    throw error
+                }
             })
             assert.equal(await fs.readFile(link, 'utf8'), settings)
             assert.deepEqual(await api.json('/history', { headers: tokenHeaders }), history)

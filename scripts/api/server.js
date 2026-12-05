@@ -21,7 +21,8 @@ import {
     diffConfig,
     syncMissingDefaults
 } from './configEditor.js'
-import { readSchedule, writeSchedule } from './scheduleStore.js'
+import { readSchedule, setWindowsScheduleApplier, writeSchedule } from './scheduleStore.js'
+import { WindowsScheduler } from './windowsScheduler.js'
 import { deleteStoredSessions, listStoredSessions } from './sessionStore.js'
 import { resolveRunCommand } from './runCommand.js'
 import {
@@ -42,6 +43,8 @@ import {
     log,
     parseArgs,
     findUnknownOptions,
+    getAppRoot,
+    getDataRoot,
     getProjectRoot,
     loadEnvFile,
     loadConfigSafe,
@@ -53,6 +56,8 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = getProjectRoot(__dirname)
+const appRoot = getAppRoot(projectRoot)
+const dataRoot = getDataRoot(projectRoot)
 
 loadEnvFile(projectRoot)
 
@@ -138,7 +143,7 @@ const ALLOW_CONFIG_WRITE = envBool('API_ALLOW_CONFIG_WRITE', false)
 const ALLOW_SCHEDULE_WRITE = envBool('API_ALLOW_SCHEDULE_WRITE', false)
 
 const RUN_HISTORY = integerSetting('API_RUN_HISTORY', envStr('API_RUN_HISTORY'), 20)
-const DIAG_DIR = envStr('API_DIAGNOSTICS_DIR') ?? path.join(projectRoot, 'diagnostics')
+const DIAG_DIR = envStr('API_DIAGNOSTICS_DIR') ?? path.join(dataRoot, 'diagnostics')
 
 // ── Embedded WebUI ──────────────────────────────────────────────────────────
 const WEB_DIR = path.join(__dirname, 'web')
@@ -171,7 +176,7 @@ function getSessionSecret() {
     const explicit = envStr('DASHBOARD_SESSION_SECRET')
     if (explicit) return explicit
     if (TOKEN) return TOKEN
-    const secretFile = path.join(projectRoot, 'config', '.session-secret')
+    const secretFile = path.join(dataRoot, 'config', '.session-secret')
     try {
         const existing = fs.readFileSync(secretFile, 'utf8').trim()
         if (existing) return existing
@@ -260,12 +265,12 @@ function authVia(req, url) {
     return null
 }
 
-const { command, args } = resolveRunCommand({ projectRoot })
+const { command, args } = resolveRunCommand({ projectRoot: appRoot })
 
 const pm = new ProcessManager({
     command,
     args,
-    cwd: projectRoot,
+    cwd: dataRoot,
     stopTimeoutMs: STOP_TIMEOUT_MS,
     logBufferSize: LOG_BUFFER,
     historySize: RUN_HISTORY,
@@ -273,7 +278,7 @@ const pm = new ProcessManager({
     version: pkgVersion
 })
 
-const runHistory = new RunHistoryStore(projectRoot, {
+const runHistory = new RunHistoryStore(dataRoot, {
     limit: RUN_HISTORY,
     warn: message => log('WARN', message)
 })
@@ -311,7 +316,7 @@ pm.on('exit', () => {
         log('ERROR', 'Could not persist run history/account totals:', err instanceof Error ? err.message : err)
     }
     try {
-        if (record.mode !== 'login') appendRunRecord(projectRoot, record)
+        if (record.mode !== 'login') appendRunRecord(dataRoot, record)
     } catch (err) {
         log('WARN', 'Could not append points history:', err instanceof Error ? err.message : err)
     }
@@ -391,7 +396,7 @@ function selectAccountsForRun(body) {
 
 // loadAccounts() enriched with the config source of each slot ('env' | 'web').
 function accountsView() {
-    const sources = getSlotSources(projectRoot)
+    const sources = getSlotSources(dataRoot)
     return loadAccounts().map(account => {
         const source = sources.get(String(account.index)) ?? 'env'
         return { ...account, source, webManaged: source === 'web' }
@@ -713,7 +718,7 @@ const requestHandler = async (req, res) => {
         if (method === 'GET' && pathname === '/points/history') {
             const days = clampInt(url.searchParams.get('days'), 1, 3650, 30)
             const limit = clampInt(url.searchParams.get('limit'), 1, 5000, 500)
-            return sendJson(res, 200, readPointsHistory(projectRoot, { days, limit }))
+            return sendJson(res, 200, readPointsHistory(dataRoot, { days, limit }))
         }
 
         // log read
@@ -755,7 +760,7 @@ const requestHandler = async (req, res) => {
                 accounts,
                 count: accounts.length,
                 statsScope: 'lifetime',
-                accountsEnvPath: path.join(projectRoot, 'config', 'accounts.env')
+                accountsEnvPath: path.join(dataRoot, 'config', 'accounts.env')
             })
         }
 
@@ -773,7 +778,7 @@ const requestHandler = async (req, res) => {
                         code: 'BAD_REQUEST'
                     })
                 const fields = validateAccountInput(flattenAccountPayload(body))
-                const slot = storeAddAccount(projectRoot, fields)
+                const slot = storeAddAccount(dataRoot, fields)
                 pm.note('info', `Account ${fields.email} added as ACCOUNT_${slot} via WebUI.`)
                 return sendJson(res, 201, {
                     created: true,
@@ -813,7 +818,7 @@ const requestHandler = async (req, res) => {
             try {
                 const flat = flattenAccountPayload(body)
                 storeUpdateAccount(
-                    projectRoot,
+                    dataRoot,
                     slot,
                     flat,
                     process.env,
@@ -852,7 +857,7 @@ const requestHandler = async (req, res) => {
                 })
             }
             try {
-                const removed = storeDeleteAccount(projectRoot, slot)
+                const removed = storeDeleteAccount(dataRoot, slot)
                 pm.note('info', `ACCOUNT_${slot} (${existing.email}) removed via WebUI (${removed} env line(s)).`)
                 return sendJson(res, 200, { deleted: true, slot, removed, appliesOnNextRun: true })
             } catch (err) {
@@ -899,7 +904,7 @@ const requestHandler = async (req, res) => {
             if (!account.proxy?.url) {
                 return sendJson(res, 400, { error: `ACCOUNT_${slot} 未配置代理。`, code: 'NO_PROXY' })
             }
-            const merged = getMergedAccountEnv(projectRoot)
+            const merged = getMergedAccountEnv(dataRoot)
             const result = await testProxy({
                 url: account.proxy.url,
                 port: account.proxy.port ?? undefined,
@@ -988,7 +993,11 @@ const requestHandler = async (req, res) => {
             if (!loaded) return sendJson(res, 404, { error: 'config.json not found' })
             if (loaded.data == null)
                 return sendJson(res, 500, { error: 'config.json is invalid', detail: loaded.error })
-            const reveal = REVEAL_ENABLED && Boolean(TOKEN) && url.searchParams.get('reveal') === '1'
+            const isLoopback = HOST === '127.0.0.1' || HOST === 'localhost' || HOST === '::1'
+            const allowOpenLocalReveal =
+                envBool('MRS_ALLOW_LOCAL_OPEN_REVEAL', false) && isLoopback && !TOKEN && !DASHBOARD_PASSWORD
+            const reveal =
+                REVEAL_ENABLED && (Boolean(TOKEN) || allowOpenLocalReveal) && url.searchParams.get('reveal') === '1'
             const data = reveal ? loaded.data : redactSecrets(loaded.data)
             return sendJson(res, 200, { path: loaded.path, redacted: !reveal, config: data })
         }
@@ -1029,7 +1038,7 @@ const requestHandler = async (req, res) => {
         if (method === 'GET' && pathname === '/notifications/preview') {
             const config = readConfig(projectRoot).data
             const forecast = buildRewardForecast({
-                records: readForecastHistory(projectRoot),
+                records: readForecastHistory(dataRoot),
                 accounts: accountsView(),
                 rewardGoal: config.rewardGoal,
                 timeZone: process.env.TZ || 'Asia/Shanghai'
@@ -1050,9 +1059,13 @@ const requestHandler = async (req, res) => {
         if (method === 'GET' && pathname === '/schedule') {
             try {
                 return sendJson(res, 200, {
-                    ...readSchedule(projectRoot),
+                    ...readSchedule(dataRoot),
                     writable: ALLOW_SCHEDULE_WRITE,
-                    application: envBool('PREVIEW_DEMO', false) ? 'demo-storage' : 'cron'
+                    application: envBool('PREVIEW_DEMO', false)
+                        ? 'demo-storage'
+                        : process.platform === 'win32'
+                          ? 'windows-scheduler'
+                          : 'cron'
                 })
             } catch (err) {
                 return sendJson(res, 500, { error: err.message, code: err.code })
@@ -1071,7 +1084,7 @@ const requestHandler = async (req, res) => {
                 return sendJson(res, 400, { error: 'Body must be a JSON object.' })
             }
             try {
-                const updated = writeSchedule(projectRoot, body)
+                const updated = writeSchedule(dataRoot, body)
                 pm.note(
                     'info',
                     `Schedule updated via API (${method}): ${updated.enabled ? `${updated.cron} (TZ ${updated.timezone})` : 'disabled'}.`
@@ -1079,7 +1092,11 @@ const requestHandler = async (req, res) => {
                 return sendJson(res, 200, {
                     ...updated,
                     writable: true,
-                    application: envBool('PREVIEW_DEMO', false) ? 'demo-storage' : 'cron'
+                    application: envBool('PREVIEW_DEMO', false)
+                        ? 'demo-storage'
+                        : process.platform === 'win32'
+                          ? 'windows-scheduler'
+                          : 'cron'
                 })
             } catch (err) {
                 const status = err.code === 'BAD_REQUEST' ? 400 : 500
@@ -1343,7 +1360,22 @@ server.on('error', err => {
     process.exit(1)
 })
 
+let windowsScheduler = null
+if (
+    process.platform === 'win32' &&
+    !envBool('PREVIEW_DEMO', false) &&
+    !envBool('MRS_DISABLE_WINDOWS_SCHEDULER', false)
+) {
+    windowsScheduler = new WindowsScheduler({
+        dataRoot,
+        pm,
+        log
+    })
+    setWindowsScheduleApplier(schedule => windowsScheduler.apply(schedule))
+}
+
 server.listen(PORT, HOST, () => {
+    windowsScheduler?.start()
     log(
         'INFO',
         `${pkgName} control API listening on http://${HOST}:${PORT} (WebUI: http://${HOST === '0.0.0.0' ? '<server-ip>' : HOST}:${PORT}/)`
@@ -1383,6 +1415,8 @@ let shuttingDown = false
 async function shutdown(signal, { force = false } = {}) {
     if (shuttingDown) return
     shuttingDown = true
+    windowsScheduler?.stop()
+    setWindowsScheduleApplier(null)
     log('INFO', `${signal} received - shutting down.`)
     server.close()
     try {

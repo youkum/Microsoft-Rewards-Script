@@ -48,6 +48,18 @@ export function isValidCron(expr) {
     return parts.every((part, i) => validateField(part, CRON_FIELD_RANGES[i]))
 }
 
+export function getEffectiveTimezone() {
+    if (process.env.TZ) return process.env.TZ
+    if (process.platform === 'win32') {
+        try {
+            return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai'
+        } catch {
+            return 'Asia/Shanghai'
+        }
+    }
+    return 'UTC'
+}
+
 export function scheduleFilePath(projectRoot) {
     return process.env.SCHEDULE_FILE || path.join(projectRoot, 'config', 'schedule.json')
 }
@@ -101,7 +113,7 @@ export function readSchedule(projectRoot) {
             skipIfRunning,
             excludedAccountIndexes: [...new Set(excludedAccountIndexes)].sort((a, b) => a - b),
             updatedAt: saved.updatedAt || null,
-            timezone: process.env.TZ || 'UTC',
+            timezone: getEffectiveTimezone(),
             source: 'override'
         }
     }
@@ -111,14 +123,27 @@ export function readSchedule(projectRoot) {
         skipIfRunning: true,
         excludedAccountIndexes: [],
         updatedAt: null,
-        timezone: process.env.TZ || 'UTC',
+        timezone: getEffectiveTimezone(),
         source: 'env'
     }
 }
 
+let windowsScheduleApplier = null
+export function setWindowsScheduleApplier(fn) {
+    windowsScheduleApplier = typeof fn === 'function' ? fn : null
+}
+
+function defaultApplySchedule(schedule) {
+    if (process.platform === 'win32' && !fs.existsSync(CRON_TEMPLATE)) {
+        if (windowsScheduleApplier) windowsScheduleApplier(schedule)
+        return
+    }
+    return applyCrontab(schedule)
+}
+
 // `apply` is a trusted, synchronous runtime dependency, never a request option.
-// Production callers use the default host crontab implementation.
-export function writeSchedule(projectRoot, patch, apply = applyCrontab) {
+// Production callers use the default host crontab implementation (or Windows in-process scheduler).
+export function writeSchedule(projectRoot, patch, apply = defaultApplySchedule) {
     if (typeof apply !== 'function') throw new TypeError('Schedule apply callback must be a function.')
     if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) {
         throw Object.assign(new Error('Schedule patch must be a JSON object.'), { code: 'BAD_REQUEST' })
@@ -163,7 +188,7 @@ export function writeSchedule(projectRoot, patch, apply = applyCrontab) {
     }
 
     next.updatedAt = new Date().toISOString()
-    next.timezone = process.env.TZ || 'UTC'
+    next.timezone = getEffectiveTimezone()
     delete next.source
 
     const file = scheduleFilePath(projectRoot)

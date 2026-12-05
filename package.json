@@ -1,6 +1,6 @@
 {
     "name": "microsoft-rewards-script",
-    "version": "4.3.2.4",
+    "version": "4.3.3",
     "description": "Automatically do tasks for Microsoft Rewards but in TS!",
     "repository": {
         "type": "git",

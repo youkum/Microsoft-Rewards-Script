@@ -16,12 +16,12 @@ The API can:
 - list stored session metadata and delete the mobile/desktop sessions belonging
   to one account;
 - read `config.json` and, when explicitly enabled, validate and update it;
-- read the effective cron schedule and, in Docker API mode, persist and apply
-  schedule changes without restarting the container.
+- read the effective scheduler configuration and persist changes without restarting;
+  Linux Docker applies cron, while the Windows tray uses an in-process scheduler.
 
 The HTTP server uses Node.js built-ins; proxy tests use the project's proxy-agent
 dependencies. API scripts follow the project's ESM `.js` convention. Current
-changes and verification scope are recorded in [the 2026-12-03 notes](../../RELEASE_NOTES_20261203.md).
+changes and verification scope are recorded in [the 2026-12-05 notes](../../RELEASE_NOTES_20261205.md).
 
 ---
 
@@ -159,8 +159,9 @@ maintenance is excluded from that file and from account earnings statistics.
 - a built bot, normally with `dist/index.js` available;
 - the API files located under `scripts/api/` in the bot repository.
 
-The implementation is platform-independent. Process-tree termination uses
-`taskkill` on Windows and process-group signals on Linux and macOS.
+The implementation supports Windows, Linux, and macOS. Process-group signals are
+used on POSIX. Windows normal stop requests `taskkill /T`; `/F` is reserved for
+explicit force or timeout.
 
 ## Quick Setup
 
@@ -1022,8 +1023,10 @@ programmatic access and is unaffected.
 
 ### Account CRUD (writes `config/accounts.env`)
 
-Account writes always go to `config/accounts.env` (atomic write, one-time `.bak`
-backup). Accounts from `.env` remain visible but read-only in the panel; the
+Account writes always go to `config/accounts.env` (atomic write with a rolling
+`.bak` refreshed before every successful write; the first write also creates it).
+Unreadable primary files fall back to the latest backup. Accounts from `.env`
+remain visible but read-only in the panel; the
 two sources are merged per slot with `config/accounts.env` winning, and the bot
 (`src/util/Load.ts`) applies the same overlay so cron-triggered Docker runs see
 web-managed accounts too.
@@ -1560,8 +1563,8 @@ Response:
 
 The endpoint returns `202 Accepted` immediately after requesting termination.
 A normal stop sends `SIGTERM`; if the process is still alive after
-`API_STOP_TIMEOUT_MS`, the API escalates to `SIGKILL`. On Windows,
-`taskkill /T /F` terminates the process tree.
+`API_STOP_TIMEOUT_MS`, the API escalates to `SIGKILL`. On Windows, normal stop
+first calls `taskkill /T`; explicit force or the same timeout adds `/F`.
 
 Stopping while idle returns `409 Conflict` with code `NOT_RUNNING`.
 
@@ -1903,10 +1906,11 @@ When writes are disabled, `PUT` and `PATCH` return `403 Forbidden`.
 
 ## Reading and editing the schedule
 
-The schedule endpoints expose the cron schedule used by the Docker-integrated
-API mode. Reading is always available. Writing must be explicitly enabled and
-is intended for the Docker image, where the cron template and `crontab` command
-are present.
+The schedule endpoints expose the effective scheduler configuration. Reading is
+always available. Linux Docker applies the five-field expression with `cron` and
+returns `application: "cron"`. The Windows tray uses
+`scripts/api/windowsScheduler.js`, returns `application: "windows-scheduler"`,
+and keeps working while the tray process runs. Writing remains explicitly gated.
 
 The effective schedule comes from one of two sources:
 
@@ -1946,7 +1950,8 @@ Response when the schedule still comes from the container environment:
     "updatedAt": null,
     "timezone": "Europe/Amsterdam",
     "source": "env",
-    "writable": false
+    "writable": false,
+    "application": "cron"
 }
 ```
 
@@ -1964,6 +1969,7 @@ Fields:
 - `source`: `env` for `CRON_SCHEDULE` or `override` for
   `config/schedule.json`;
 - `writable`: whether `API_ALLOW_SCHEDULE_WRITE=true` is active.
+- `application`: `cron` on Linux Docker, `windows-scheduler` in the packaged Windows app, or `demo-storage` in preview mode.
 
 ### `PUT /schedule` and `PATCH /schedule`
 
@@ -1975,8 +1981,9 @@ API_ALLOW_SCHEDULE_WRITE=true
 
 For this endpoint, `PUT` and `PATCH` have the same partial-update behavior: only
 fields present in the JSON body are changed. The result is written atomically to
-`config/schedule.json`, then the live crontab is replaced immediately. A
-container restart is not required.
+`config/schedule.json`, then the platform scheduler is updated immediately:
+Linux replaces the live crontab and Windows replaces the in-process schedule.
+A restart is not required.
 
 Supported body fields:
 
@@ -2172,6 +2179,8 @@ All variables are optional.
 | `API_ALLOW_ENV_OVERRIDES`  | `false`                       | Permit arbitrary `env` fields in `/start` and `/restart`.                                   |
 | `API_ALLOW_CONFIG_REVEAL`  | `false`                       | Permit authenticated `GET /config?reveal=1`.                                                |
 | `API_VALIDATOR_MODULE`     | auto                          | Path to a compiled module exporting `validateConfig` or `ConfigSchema`.                     |
+| `MRS_APP_DIR`              | auto                          | Application root used by the self-contained Windows tray.                                   |
+| `MRS_DATA_DIR`             | process cwd                   | User-data root for config, sessions, history, diagnostics, and logs.                        |
 | `SCHEDULE_FILE`            | `<repo>/config/schedule.json` | Override the persisted schedule file path.                                                  |
 | `CRON_SCHEDULE`            | unset                         | Base schedule reported and used when no persisted schedule override exists.                 |
 | `TZ`                       | `UTC`                         | Timezone used by cron and returned by `/schedule`.                                          |
@@ -2300,16 +2309,17 @@ starting a second unusable instance.
 
 ## File layout
 
-| File                | Responsibility                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------- |
-| `server.js`         | HTTP routing, authentication, CORS, SSE, diagnostics, config, and schedule endpoints. |
-| `processManager.js` | Child-process lifecycle, process-tree termination, log buffering, and status events.  |
-| `logParser.js`      | Structured log parsing and live run/point accumulation.                               |
-| `accounts.js`       | Safe account summaries and child-only account selection/remapping.                    |
-| `configEditor.js`   | Config loading, validation, deep merge, backup, and atomic replacement.               |
-| `scheduleStore.js`  | Schedule validation, persistence, reads, and live crontab application.                |
-| `sessionStore.js`   | Safe session metadata reads and account-specific SQLite session deletion.             |
-| `apply-schedule.js` | Restores a persisted schedule override during Docker startup.                         |
-| `trigger.js`        | Routes Docker cron and `RUN_ON_START` executions through the local API.               |
-| `runCommand.js`     | Cross-platform resolution of the command used to launch the bot.                      |
-| `lib.js`            | Environment, project-root, logging, config-redaction, and argument helpers.           |
+| File                  | Responsibility                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| `server.js`           | HTTP routing, authentication, CORS, SSE, diagnostics, config, and schedule endpoints. |
+| `processManager.js`   | Child-process lifecycle, process-tree termination, log buffering, and status events.  |
+| `logParser.js`        | Structured log parsing and live run/point accumulation.                               |
+| `accounts.js`         | Safe account summaries and child-only account selection/remapping.                    |
+| `configEditor.js`     | Config loading, validation, deep merge, backup, and atomic replacement.               |
+| `scheduleStore.js`    | Schedule validation, persistence, reads, and platform application dispatch.           |
+| `windowsScheduler.js` | Windows in-process five-field scheduler and account exclusion selection.              |
+| `sessionStore.js`     | Safe session metadata reads and account-specific SQLite session deletion.             |
+| `apply-schedule.js`   | Restores a persisted schedule override during Docker startup.                         |
+| `trigger.js`          | Routes Docker cron and `RUN_ON_START` executions through the local API.               |
+| `runCommand.js`       | Cross-platform resolution of the command used to launch the bot.                      |
+| `lib.js`              | Environment, project-root, logging, config-redaction, and argument helpers.           |

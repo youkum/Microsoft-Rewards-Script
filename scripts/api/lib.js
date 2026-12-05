@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { parseEnvContent } from '../env.js'
+import { envBool, envInt, envStr, parseEnvContent } from '../env.js'
 
-export { envBool, envInt, envStr } from '../env.js'
+export { envBool, envInt, envStr }
 
 export function log(level, ...args) {
     const lvl = typeof level === 'string' ? level.toUpperCase() : 'INFO'
@@ -70,8 +70,20 @@ export function getProjectRoot(startDir) {
     throw new Error('Could not locate project root (package.json not found).')
 }
 
+export function getAppRoot(projectRoot) {
+    const explicit = envStr('MRS_APP_DIR')
+    return explicit ? path.resolve(explicit) : projectRoot
+}
+
+export function getDataRoot(projectRoot) {
+    const explicit = envStr('MRS_DATA_DIR')
+    return explicit ? path.resolve(explicit) : projectRoot
+}
+
 export function loadEnvFile(projectRoot) {
+    const dataRoot = getDataRoot(projectRoot)
     const candidates = [
+        ...(envStr('MRS_DATA_DIR') ? [path.join(dataRoot, '.env')] : []),
         path.resolve(process.cwd(), '.env'),
         path.join(projectRoot, '.env'),
         path.join(projectRoot, 'dist', '.env')
@@ -87,7 +99,9 @@ export function loadEnvFile(projectRoot) {
 }
 
 export function loadConfigSafe(projectRoot) {
+    const dataRoot = getDataRoot(projectRoot)
     const candidates = [
+        ...(envStr('MRS_DATA_DIR') ? [path.join(dataRoot, 'config.json')] : []),
         path.join(projectRoot, 'config.json'),
         path.join(projectRoot, 'dist', 'config.json'),
         path.join(projectRoot, 'src', 'config.json'),

@@ -1,21 +1,24 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { assertNoRedactionPlaceholders } from './lib.js'
+import { assertNoRedactionPlaceholders, getAppRoot, getDataRoot } from './lib.js'
 import { writeJsonAtomic } from '../atomicFile.cjs'
 
 function resolveConfigPath(projectRoot) {
+    const dataRoot = getDataRoot(projectRoot)
     const candidates = [
+        ...(process.env.MRS_DATA_DIR ? [path.join(dataRoot, 'config.json')] : []),
         path.join(projectRoot, 'config.json'),
         path.join(projectRoot, 'dist', 'config.json'),
         path.join(projectRoot, 'src', 'config.json'),
         path.resolve(process.cwd(), 'config.json')
     ]
-    return candidates.find(p => fs.existsSync(p)) ?? path.join(projectRoot, 'config.json')
+    return candidates.find(p => fs.existsSync(p)) ?? path.join(dataRoot, 'config.json')
 }
 
 async function loadConfigSync(projectRoot, override) {
-    const modPath = override || path.join(projectRoot, 'dist', 'util', 'ConfigSync.js')
+    const appRoot = getAppRoot(projectRoot)
+    const modPath = override || path.join(appRoot, 'dist', 'util', 'ConfigSync.js')
     if (!override && !fs.existsSync(modPath)) return null
     try {
         return await import(pathToFileURL(path.resolve(modPath)).href)
@@ -27,7 +30,8 @@ async function loadConfigSync(projectRoot, override) {
 }
 
 async function loadBotValidator(projectRoot, override) {
-    const modPath = override || path.join(projectRoot, 'dist', 'util', 'Validator.js')
+    const appRoot = getAppRoot(projectRoot)
+    const modPath = override || path.join(appRoot, 'dist', 'util', 'Validator.js')
     if (!override && !fs.existsSync(modPath)) return null
     try {
         const mod = await import(pathToFileURL(path.resolve(modPath)).href)
@@ -264,7 +268,7 @@ export async function diffConfig(projectRoot, { validatorModule } = {}) {
     const mod = await loadConfigSync(projectRoot, validatorModule)
     if (!mod) throw new Error('ConfigSync module not found - run `npm run build`.')
     const { data: config } = readConfig(projectRoot)
-    const example = mod.readJson(mod.resolveExamplePath(projectRoot))
+    const example = mod.readJson(mod.resolveExamplePath(getAppRoot(projectRoot)))
     return { addedKeys: mod.diffKeyPaths(config, example) }
 }
 
@@ -272,7 +276,7 @@ export async function syncMissingDefaults(projectRoot, { validatorModule } = {})
     const mod = await loadConfigSync(projectRoot, validatorModule)
     if (!mod) throw new Error('ConfigSync module not found - run `npm run build`.')
     const { data: config } = readConfig(projectRoot)
-    const example = mod.readJson(mod.resolveExamplePath(projectRoot))
+    const example = mod.readJson(mod.resolveExamplePath(getAppRoot(projectRoot)))
     const { merged, addedKeys } = mod.mergeMissingDefaults(config, example)
     if (addedKeys.length > 0) {
         writeConfigAtomic(projectRoot, merged)

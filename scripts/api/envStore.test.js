@@ -88,8 +88,8 @@ test('addAccount picks the lowest free slot and writes atomically', () => {
     assert.match(content, /ACCOUNT_2_PROXY_PORT=3128/)
     assert.match(content, /ACCOUNT_2_PROXY_HTTP=true/)
 
-    // backup created on first write? no: backup only when file pre-existed
-    assert.ok(!fs.existsSync(path.join(root, 'config', 'accounts.env.bak')))
+    // Keep a recoverable snapshot after every successful write, including the first one.
+    assert.ok(fs.existsSync(path.join(root, 'config', 'accounts.env.bak')))
 
     // re-adding same email conflicts
     assert.throws(
@@ -129,7 +129,10 @@ test('updateAccount preserves unspecified fields and clears emptied proxy', () =
     updateAccount(root, 1, {}, baseEnv, ['proxy'])
     const afterClear = getMergedAccountEnv(root, baseEnv)
     assert.equal(afterClear.ACCOUNT_1_PROXY_URL, undefined)
-    assert.ok(fs.existsSync(path.join(root, 'config', 'accounts.env.bak')))
+    const backup = fs.readFileSync(path.join(root, 'config', 'accounts.env.bak'), 'utf-8')
+    assert.match(backup, /ACCOUNT_1_GEO_LOCALE=CN/)
+    assert.match(backup, /ACCOUNT_1_PROXY_URL=socks5:\/\/9\.9\.9\.9/)
+    assert.match(backup, /ACCOUNT_1_PROXY_PORT=1080/)
 })
 
 test('deleteAccount removes only the given web slot', () => {
@@ -210,4 +213,12 @@ test('fieldsFromEnv reads the flat field set for a slot', () => {
     const fields = fieldsFromEnv(merged, 2)
     assert.deepEqual(fields, { email: 'x@y.com', password: 'pw', proxyUrl: 'http://1.1.1.1', proxyPort: '8080' })
     assert.deepEqual(fieldsFromEnv(merged, 3), {})
+})
+test('account file reads fall back to the latest backup when the primary is unreadable', () => {
+    const root = makeRoot()
+    const primary = path.join(root, 'config', 'accounts.env')
+    fs.mkdirSync(primary, { recursive: true })
+    fs.writeFileSync(`${primary}.bak`, 'ACCOUNT_4_EMAIL=recovered@example.test\n', 'utf-8')
+    const env = getMergedAccountEnv(root, {})
+    assert.equal(env.ACCOUNT_4_EMAIL, 'recovered@example.test')
 })

@@ -15,6 +15,12 @@ const BLOCKED_ENV = new Set([
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 const RESERVED_ENV_KEYS = new Set(['__PROTO__', 'PROTOTYPE', 'CONSTRUCTOR'])
 
+export function taskkillArgs(pid, signal) {
+    const args = ['/pid', String(pid), '/T']
+    if (signal === 'SIGKILL') args.push('/F')
+    return args
+}
+
 export class ProcessManager extends EventEmitter {
     constructor({
         command,
@@ -400,7 +406,7 @@ export class ProcessManager extends EventEmitter {
         if (!this.child || this.pid == null) return
         try {
             if (IS_WIN) {
-                spawn('taskkill', ['/pid', String(this.pid), '/T', '/F'], { windowsHide: true })
+                spawn('taskkill', taskkillArgs(this.pid, signal), { windowsHide: true })
             } else {
                 try {
                     process.kill(-this.pid, signal)

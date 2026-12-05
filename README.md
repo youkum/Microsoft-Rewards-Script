@@ -4,12 +4,12 @@
 
 [![Repository](https://img.shields.io/badge/GitHub-youkum%2FMicrosoft--Rewards--Script-blue.svg)](https://github.com/youkum/Microsoft-Rewards-Script)
 [![Branch](https://img.shields.io/badge/branch-V4--china-orange.svg)](https://github.com/youkum/Microsoft-Rewards-Script/tree/V4-china)
-[![Version](https://img.shields.io/badge/version-4.3.2.4-blue.svg)](./package.json)
+[![Version](https://img.shields.io/badge/version-4.3.3-blue.svg)](./package.json)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](./LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D24-green.svg)](./package.json)
 [![WebUI](https://img.shields.io/badge/WebUI-Supported-brightgreen.svg)](./scripts/api/README.md)
 [![Vibe Coding](https://img.shields.io/badge/100%25-AI%20Secondary%20Developed-8A2BE2.svg)](./VIBECODING.md)
-[更新日志](./CHANGELOG.md) · [2026-12-03 更新说明](./RELEASE_NOTES_20261203.md) · [构建与部署验收](./CODEX_INSPECTION_GUIDE.md)
+[更新日志](./CHANGELOG.md) · [2026-12-05 更新说明](./RELEASE_NOTES_20261205.md) · [构建与部署验收](./CODEX_INSPECTION_GUIDE.md)
 [![Upstream](https://img.shields.io/badge/上游-TheNetsky/Microsoft--Rewards--Script-informational.svg)](https://github.com/TheNetsky/Microsoft-Rewards-Script)
 
 **基于 TypeScript · Patchright(Playwright) · 区域积分读取与可信度校验 · 独立登录保存 · WebUI 控制面板**
@@ -19,7 +19,7 @@
 </div>
 
 > [!IMPORTANT]
-> **`V4-china` 是默认维护分支。** 当前源码包含多账号选择运行、失败/未完成账号补跑、通知结果汇总，以及配置与累计统计持久化和代理修复。部署时核对源码提交与对应 [验证记录](https://github.com/youkum/Microsoft-Rewards-Script/actions/workflows/validate.yml)，多账号选择与补跑说明见 [2026-12-03 更新说明](RELEASE_NOTES_20261203.md)，升级或迁移见 [升级与回滚指南](UPGRADE_GUIDE.md)。
+> **`V4-china` 是默认维护分支。** 当前源码为 `4.3.3`，包含 Windows 自包含托盘安装版、普通停止语义修复、邮箱大小写无关的累计统计、滚动账号文件备份，以及多账号选择运行与失败补跑。部署时核对源码提交与实际验证记录；GitHub Actions 在 fork 上因使用规模被暂停，云端 CI 重新启用前以本地、Linux 容器和 Windows 托盘证据分别验收。详见 [2026-12-05 更新说明](RELEASE_NOTES_20261205.md)，升级或迁移见 [升级与回滚指南](UPGRADE_GUIDE.md)。
 
 > [!NOTE]
 > 🤖 **项目维护与开发声明**：**此项目由 AI 在人类的帮助下全面接手二次开发，人工提供了开发建议和提示词优化。**
@@ -57,6 +57,7 @@
 
 > 完整历史记录见 📄 [CHANGELOG.md](./CHANGELOG.md)。
 
+- **2026-12-05（4.3.3）**：Windows 自包含托盘安装版回归；普通停止先温和结束再超时强制；账号累计与积分历史按大小写无关邮箱合并；`config/accounts.env` 每次写入刷新备份并支持读取恢复。详见 [更新说明](RELEASE_NOTES_20261205.md)。
 - **2026-12-03**：账号管理支持勾选多个账号运行；总览可重试最近一次任务中失败或未完成的账号，保留已成功账号结果。通知包含本次所选账号的成功/失败数量与明细。
 - **2026-11-25**：
     - **登录网络错误与介绍页修复**：未认证的 `/about` 页面重新进入区域登录入口，有限重试并记录认证域名网络错误；已有上游核实会话可继续复用。
@@ -120,6 +121,8 @@
 - ✅ 可配置任务开关
 - ✅ 控制 API + **内嵌 Web 面板**（启动/停止/日志/积分/调度管理 + 网页端账号增删改 + 每账号代理配置与测试,端口 8890,无需额外容器）
 - ✅ 自动调度（Docker 内置 cron）
+- ✅ Windows x64 一键安装版（原生托盘 + 内置 Node/Chromium + 本地 Cron）
+- ✅ Windows 覆盖安装保留用户数据
 
 **搜索与活动**
 
@@ -165,6 +168,8 @@
 ---
 
 ## 📦 Windows 部署
+
+> **一键安装版**：仓库内 `windows/` 提供带系统托盘和 Windows 本地调度的自包含安装器。安装包内嵌 Node.js、生产依赖和 Chromium，用户数据保存在 `%LOCALAPPDATA%\MicrosoftRewardsAssistant`，覆盖安装保留配置、通知、会话、积分历史和运行记录。构建、产物与验收说明见 [Windows 打包指南](windows/README.md)。
 
 > ⚠️ 本项目所有改动基于 Win11 系统测试，其他系统请参考[原项目](https://github.com/TheNetsky/Microsoft-Rewards-Script)相关配置。
 

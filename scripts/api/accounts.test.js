@@ -132,3 +132,20 @@ test('buildExcludedAccountsEnv filters accounts and sets ACCOUNTS_FILTERED', () 
         { index: 3, email: 'acc3@test.com' }
     ])
 })
+test('lifetime stats merge one account when email casing changes', () => {
+    const accounts = [{ index: 1, email: 'User@Example.test', emailKey: 'USER@EXAMPLE.TEST' }]
+    const runs = [
+        {
+            endedAt: '2026-12-02T10:00:00.000Z',
+            accounts: [{ email: 'user@example.test', collected: 15, success: true }]
+        },
+        {
+            endedAt: '2026-12-01T10:00:00.000Z',
+            accounts: [{ email: 'User@Example.test', collected: 10, success: true }]
+        }
+    ]
+    const [stats] = mergeAccountStats(accounts, runs)
+    assert.equal(stats.runs, 2)
+    assert.equal(stats.totalCollected, 25)
+    assert.equal(stats.successStreak, 2)
+})

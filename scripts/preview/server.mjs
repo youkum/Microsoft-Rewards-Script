@@ -95,6 +95,7 @@ const scheduleStoreStub = `import {
 } from './scheduleStore-runtime.js'
 export { isValidCron, scheduleFilePath } from './scheduleStore-runtime.js'
 export function applyCrontab() {} // Trusted demo-only no-op; no timer or host cron.
+export function setWindowsScheduleApplier() {} // Demo never installs a Windows scheduler.
 const describe = schedule => ({
     ...schedule, demo: true, application: 'demo-storage', hostScheduling: false,
     message: 'Demo schedule saved locally only. No host cron or automatic task is created.'

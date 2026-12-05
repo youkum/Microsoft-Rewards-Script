@@ -111,7 +111,8 @@ export function readPointsHistory(projectRoot, { days = 30, limit = 200 } = {}) 
 
         for (const account of record.accounts ?? []) {
             if (!account?.email || (account.started === false && account.success == null)) continue
-            const entry = perAccount.get(account.email) ?? {
+            const accountKey = String(account.email).trim().toLowerCase()
+            const entry = perAccount.get(accountKey) ?? {
                 email: account.email,
                 runs: 0,
                 totalCollected: 0,
@@ -128,7 +129,7 @@ export function readPointsHistory(projectRoot, { days = 30, limit = 200 } = {}) 
                 entry.lastCollected = Number(account.collected ?? 0) || 0
                 entry.lastBalance = account.balance ?? null
             }
-            perAccount.set(account.email, entry)
+            perAccount.set(accountKey, entry)
         }
     }
 

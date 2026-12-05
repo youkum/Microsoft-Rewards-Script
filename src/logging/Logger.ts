@@ -7,7 +7,7 @@ import { sendNtfy } from './Ntfy'
 import { sendTelegram } from './Telegram'
 import type { MicrosoftRewardsBot } from '../index'
 import { errorDiagnostic } from '../util/ErrorDiagnostic'
-import { getProjectRoot } from '../util/Load'
+import { getDataRoot } from '../util/Load'
 import type { LogFilter } from '../interface/Config'
 
 export type Platform = boolean | 'main'
@@ -91,7 +91,7 @@ function cleanOldLogFiles(logDir: string): void {
 function getLogFilePath(now: Date): string | null {
     try {
         if (!logFileDir) {
-            logFileDir = path.join(getProjectRoot(), 'logs')
+            logFileDir = path.join(getDataRoot(), 'logs')
             fs.mkdirSync(logFileDir, { recursive: true })
             cleanOldLogFiles(logFileDir)
         }

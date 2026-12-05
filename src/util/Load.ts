@@ -10,6 +10,9 @@ let configCache: Config
 let envLoaded = false
 
 export function getProjectRoot(): string {
+    const explicitApp = process.env.MRS_APP_DIR?.trim()
+    if (explicitApp && fs.existsSync(path.join(explicitApp, 'package.json'))) return path.resolve(explicitApp)
+
     const cwd = process.cwd()
     if (fs.existsSync(path.join(cwd, 'package.json'))) return cwd
 
@@ -22,10 +25,17 @@ export function getProjectRoot(): string {
     return cwd
 }
 
-// Check root -> dist -> src (not in dist, but root)
+export function getDataRoot(): string {
+    const explicitData = process.env.MRS_DATA_DIR?.trim()
+    return explicitData ? path.resolve(explicitData) : getProjectRoot()
+}
+
+// Check dataRoot -> cwd -> root -> dist -> src
 function resolveProjectFile(filename: string): string | undefined {
     const root = getProjectRoot()
+    const dataRoot = getDataRoot()
     const candidates = [
+        ...(process.env.MRS_DATA_DIR?.trim() ? [path.join(dataRoot, filename)] : []),
         path.join(process.cwd(), filename),
         path.join(root, filename),
         path.join(root, 'dist', filename),
@@ -65,7 +75,12 @@ function applyAccountsEnvOverlay(): void {
     }
 
     const root = getProjectRoot()
-    const candidates = [path.join(root, 'config', 'accounts.env'), path.join(process.cwd(), 'config', 'accounts.env')]
+    const dataRoot = getDataRoot()
+    const candidates = [
+        ...(process.env.MRS_DATA_DIR?.trim() ? [path.join(dataRoot, 'config', 'accounts.env')] : []),
+        path.join(root, 'config', 'accounts.env'),
+        path.join(process.cwd(), 'config', 'accounts.env')
+    ]
     const accountsFile = candidates.find(p => fs.existsSync(p))
     if (!accountsFile) return
 

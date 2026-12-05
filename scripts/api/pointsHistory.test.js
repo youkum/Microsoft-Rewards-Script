@@ -102,3 +102,23 @@ test('appendRunRecord rotates oversized files', () => {
     const data = readPointsHistory(root, { days: 1 })
     assert.equal(data.records.length, 1)
 })
+test('points history aggregates one account when email casing changes', () => {
+    const root = makeRoot()
+    appendRunRecord(
+        root,
+        record('2026-12-01T10:00:00.000Z', 10, [
+            { email: 'User@Example.test', collected: 10, success: true, balance: 1010 }
+        ])
+    )
+    appendRunRecord(
+        root,
+        record('2026-12-02T10:00:00.000Z', 15, [
+            { email: 'user@example.test', collected: 15, success: true, balance: 1025 }
+        ])
+    )
+    const history = readPointsHistory(root, { days: 3650 })
+    assert.equal(history.perAccount.length, 1)
+    assert.equal(history.perAccount[0].runs, 2)
+    assert.equal(history.perAccount[0].totalCollected, 25)
+    assert.equal(history.perAccount[0].lastBalance, 1025)
+})

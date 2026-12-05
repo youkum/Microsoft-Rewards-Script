@@ -16,6 +16,8 @@ export interface SyncReport {
 }
 
 export function getProjectRoot(startDir: string = process.cwd()): string {
+    const explicitApp = process.env.MRS_APP_DIR?.trim()
+    if (explicitApp && fs.existsSync(path.join(explicitApp, 'package.json'))) return path.resolve(explicitApp)
     if (fs.existsSync(path.join(startDir, 'package.json'))) return startDir
     let dir = startDir
     while (dir !== path.parse(dir).root) {
@@ -26,7 +28,9 @@ export function getProjectRoot(startDir: string = process.cwd()): string {
 }
 
 function resolveProjectFile(filename: string, projectRoot: string): string | undefined {
+    const dataRoot = process.env.MRS_DATA_DIR?.trim()
     const candidates = [
+        ...(dataRoot && filename === 'config.json' ? [path.join(path.resolve(dataRoot), filename)] : []),
         path.join(process.cwd(), filename),
         path.join(projectRoot, filename),
         path.join(projectRoot, 'dist', filename),
@@ -36,7 +40,9 @@ function resolveProjectFile(filename: string, projectRoot: string): string | und
 }
 
 export function resolveConfigPath(projectRoot: string = getProjectRoot()): string {
-    return resolveProjectFile('config.json', projectRoot) ?? path.join(projectRoot, 'config.json')
+    const dataRoot = process.env.MRS_DATA_DIR?.trim()
+    const fallbackBase = dataRoot ? path.resolve(dataRoot) : projectRoot
+    return resolveProjectFile('config.json', projectRoot) ?? path.join(fallbackBase, 'config.json')
 }
 
 export function resolveExamplePath(projectRoot: string = getProjectRoot()): string {

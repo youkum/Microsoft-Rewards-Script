@@ -2,7 +2,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { accountIndexesFromEnv, envStrFrom, normalizeGeoLocale, normalizeLanguageCode } from '../env.js'
-import { getProjectRoot } from './lib.js'
+import { getDataRoot, getProjectRoot } from './lib.js'
 import { getMergedAccountEnv } from './envStore.js'
 
 const apiDir = path.dirname(fileURLToPath(import.meta.url))
@@ -10,7 +10,7 @@ const apiDir = path.dirname(fileURLToPath(import.meta.url))
 // Default source: .env overlaid by the WebUI-managed config/accounts.env
 // (block-level per slot), so account CRUD takes effect without a restart.
 function defaultSourceEnv() {
-    return getMergedAccountEnv(getProjectRoot(apiDir))
+    return getMergedAccountEnv(getDataRoot(getProjectRoot(apiDir)))
 }
 
 function sanitizeProxyUrl(value) {
@@ -194,18 +194,23 @@ export function getRetryAccounts(record, accounts = loadAccounts()) {
 }
 
 export function mergeAccountStats(accounts, runs) {
+    const normalizeEmail = value =>
+        String(value ?? '')
+            .trim()
+            .toLowerCase()
     // Index history results once; callers may share the aggregation across accounts.
     const byEmail = new Map()
     for (const run of runs) {
         const when = run.endedAt || run.startedAt || null
         for (const acc of run.accounts || []) {
-            if (!byEmail.has(acc.email)) byEmail.set(acc.email, [])
-            byEmail.get(acc.email).push({ ...acc, when })
+            const key = normalizeEmail(acc.email)
+            if (!byEmail.has(key)) byEmail.set(key, [])
+            byEmail.get(key).push({ ...acc, when })
         }
     }
 
     return accounts.map(a => {
-        const results = byEmail.get(a.emailKey) || [] // already most-recent-first
+        const results = byEmail.get(normalizeEmail(a.emailKey)) || [] // already most-recent-first
         const last = results[0] || null
         const streakProtection = results.find(result => result.streakProtection != null)?.streakProtection ?? null
         const edgeBrowsing = results.find(result => result.edgeBrowsing != null)?.edgeBrowsing ?? null

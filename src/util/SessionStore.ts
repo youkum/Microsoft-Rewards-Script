@@ -45,7 +45,8 @@ function removeExpiredCookies(storageState: StorageState): {
 function getDb(sessionPath: string): DatabaseSync {
     if (db) return db
 
-    const dir = path.resolve(process.cwd(), sessionPath)
+    const baseDir = process.env.MRS_DATA_DIR?.trim() ? path.resolve(process.env.MRS_DATA_DIR) : process.cwd()
+    const dir = path.resolve(baseDir, sessionPath)
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     try {
         fs.chmodSync(dir, 0o700)

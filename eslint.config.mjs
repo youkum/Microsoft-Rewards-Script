@@ -5,7 +5,15 @@ import globals from 'globals'
 
 export default tseslint.config(
     {
-        ignores: ['dist/**', 'node_modules/**', 'diagnostics/**', 'sessions/**']
+        ignores: [
+            'dist/**',
+            'node_modules/**',
+            'diagnostics/**',
+            'sessions/**',
+            'windows/build/**',
+            'windows/dist-installer/**',
+            'windows/.tools/**'
+        ]
     },
     js.configs.recommended,
     ...tseslint.configs.recommended,
