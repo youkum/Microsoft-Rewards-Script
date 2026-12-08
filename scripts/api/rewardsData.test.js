@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import ts from 'typescript'
+import { applyLogToRunState, createRunState, parseLogLine } from './logParser.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 function load(file, dependencies = {}, transform = source => source, globals = {}) {
@@ -229,6 +230,191 @@ function runner() {
     return b
 }
 const account = { email: 'account@example.test', geoLocale: 'CN' }
+
+test('completed activity stages skip their gap while an executed stage keeps its gap in both modes', async () => {
+    for (const apiMode of [false, true]) {
+        const b = runner()
+        b.config.experimental.apiSearch = apiMode
+        b.config.activities = { searchOnBing: false }
+        b.config.workers = { doDailySet: true, doMorePromotions: true }
+        const events = []
+        b.activities = {
+            doDailySet: async () => {
+                events.push('completed')
+                return false
+            },
+            doMorePromotions: async () => {
+                events.push('submitted')
+                return true
+            }
+        }
+        b.gapBetweenWorkers = async () => events.push('gap')
+        await b.runAccount(account)
+        assert.deepEqual(events, ['completed', 'submitted', 'gap'])
+    }
+})
+
+test('check-in failure retains later activities and verified gains in both modes', async () => {
+    for (const apiMode of [false, true]) {
+        const b = runner()
+        b.config.experimental.apiSearch = apiMode
+        b.config.activities = { searchOnBing: false }
+        b.config.workers = { doDailyCheckIn: true, doReadToEarn: true }
+        b.login.getAppAccessToken = async () => 'synthetic-token'
+        b.browser.func.getAppDashboardData = async () => ({ response: { promotions: [] } })
+        b.browser.func.getAppEarnablePoints = async () => ({ readToEarn: 30, checkIn: 5, totalEarnablePoints: 35 })
+        let balanceReads = 0
+        b.browser.func.getAllAccountPoints = async () => ({
+            balanceVerified: true,
+            availablePoints: balanceReads++ ? 18725 : 18722
+        })
+        const events = []
+        b.activities = {
+            doDailyCheckIn: async () => {
+                events.push('check-in')
+                throw new Error('check-in ECONNRESET')
+            },
+            doReadToEarn: async () => {
+                events.push('read')
+                return true
+            }
+        }
+        b.gapBetweenWorkers = async () => events.push('gap')
+        const result = await b.runAccount(account)
+        assert.match(result.error, /check-in ECONNRESET/)
+        assert.equal(result.collectedPoints, 3)
+        assert.deepEqual(events, ['check-in', 'gap', 'read', 'gap'])
+    }
+})
+
+test('partial activity failure reaches account results and summary without losing verified earnings', async () => {
+    const b = runner()
+    b.config.clusters = 2
+    b.utils.getEmailUsername = email => email.split('@')[0]
+    b.waitBeforeNextAccount = async () => {}
+    b.Main = async () => ({ initialPoints: 100, finalPoints: 110, collectedPoints: 10, error: '签到未确认到账' })
+    const state = createRunState()
+    const receive = (level, platform, title, message) => {
+        const entry = parseLogLine(`[12/8/2026, 10:00:00 AM] [account] [${level}] MAIN [${title}] ${message}`)
+        applyLogToRunState(state, entry)
+    }
+    b.logger = {
+        ...logger,
+        info: (...args) => receive('INFO', ...args),
+        error: (...args) => receive('ERROR', ...args)
+    }
+    const stats = await b.runTasks([account], Date.now())
+    assert.equal(stats[0].success, false)
+    assert.equal(stats[0].collectedPoints, 10)
+    assert.equal(stats[0].balanceVerified, true)
+    assert.match(stats[0].error, /签到未确认到账/)
+    assert.match(b.buildSummaryMessage(stats, Date.now(), false), /状态: 异常/)
+    assert.equal(state.accounts[account.email].success, false)
+    assert.equal(state.accounts[account.email].collectedPoints, 10)
+})
+
+test('PushPlus forecast uses verified earnings from a partially failed account and ignores unknown placeholders', async () => {
+    const nativeRequire = createRequire(import.meta.url)
+    const forecast = nativeRequire('../rewardForecast.cjs')
+    const now = '2026-12-08T02:00:00Z'
+    const stats = [
+        {
+            email: 'partial@example.test',
+            success: false,
+            balanceVerified: true,
+            initialPoints: 100,
+            finalPoints: 110,
+            collectedPoints: 10,
+            duration: 1,
+            error: '签到失败'
+        },
+        {
+            email: 'unknown@example.test',
+            success: false,
+            balanceVerified: false,
+            initialPoints: 0,
+            finalPoints: 0,
+            collectedPoints: 0,
+            duration: 1,
+            error: '余额未知'
+        }
+    ]
+    const history = [
+        {
+            startedAt: '2026-12-07T01:00:00Z',
+            endedAt: '2026-12-07T02:00:00Z',
+            accounts: [
+                { email: stats[0].email, balance: 100, collected: 3 },
+                { email: stats[1].email, balance: 80, collected: 2 }
+            ]
+        }
+    ]
+    let report
+    let sent
+    const { MicrosoftRewardsBot: Bot } = load(
+        'src/index.ts',
+        {
+            ...indexDeps,
+            './util/Load': { getDataRoot: () => root },
+            '../scripts/forecastHistory.cjs': { readForecastHistory: () => history },
+            '../scripts/rewardForecast.cjs': {
+                ...forecast,
+                buildRewardForecast: options => {
+                    report = forecast.buildRewardForecast({ ...options, now })
+                    return report
+                }
+            },
+            './logging/PushPlus': {
+                sendPushPlus: async (_config, content) => {
+                    sent = content
+                }
+            }
+        },
+        source => source.slice(0, source.lastIndexOf('\nmain().catch'))
+    )
+    const b = Object.create(Bot.prototype)
+    b.config = {
+        webhook: { pushplus: { enabled: true, token: 'synthetic-token' } },
+        rewardGoal: { name: 'Test goal', faceValue: 1, targetPoints: 110 }
+    }
+    b.logger = logger
+    await b.sendPushPlusSummary(stats, Date.parse(now), false)
+    assert.equal(report.accounts[0].balance, 110)
+    assert.equal(report.accounts[0].currentRunEarned, 10)
+    assert.equal(report.accounts[0].remainingPoints, 0)
+    assert.equal(report.accounts[1].balance, 80)
+    assert.equal(report.accounts[1].currentRunEarned, 2)
+    assert.match(sent, /状态: 异常/)
+})
+
+test('missing bonus action avoids the pre-claim interval', async () => {
+    const b = runner()
+    b.config.workers.doClaimBonusPoints = true
+    b.activities = { doClaimBonusPoints: () => assert.fail('missing action must not submit a claim') }
+    b.gapBetweenWorkers = () => assert.fail('missing action must not require a claim interval')
+    await b.runAccount(account)
+})
+
+test('app check-in estimate ignores refresh timestamps and includes the seventh day', async () => {
+    const b = bot()
+    b.accessToken = 'synthetic-token'
+    const attrs = {
+        offerid: 'Gamification_Sapphire_DailyCheckIn',
+        type: 'checkin',
+        progress: '0',
+        complete: 'false',
+        last_updated: new Date().toISOString(),
+        day_1_points: '5',
+        day_7_points: '50'
+    }
+    b.http = { request: async () => ({ data: { response: { promotions: [{ attributes: attrs }] } } }) }
+    const f = new BrowserFunc(b)
+    assert.equal((await f.getAppEarnablePoints()).checkIn, 5)
+    attrs.progress = '6'
+    assert.equal((await f.getAppEarnablePoints()).checkIn, 50)
+    attrs.complete = 'true'
+    assert.equal((await f.getAppEarnablePoints()).checkIn, 0)
+})
 
 test('selected runs neither inherit nor write the global all-accounts daily completion marker', () => {
     let writes = 0

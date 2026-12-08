@@ -1,6 +1,6 @@
 ﻿#define MyAppName "Microsoft Rewards 助手"
 #ifndef MyAppVersion
-  #define MyAppVersion "4.3.3"
+  #define MyAppVersion "4.3.5"
 #endif
 #define MyAppPublisher "youkum (Microsoft-Rewards-Script V4-china)"
 #define MyAppURL "https://github.com/youkum/Microsoft-Rewards-Script"

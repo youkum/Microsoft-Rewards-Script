@@ -3,11 +3,15 @@ import type { BasePromotion } from '../../../interface/DashboardData'
 import { BaseActivity } from '../BaseActivity'
 
 export class UrlReward extends BaseActivity {
-    public async doUrlReward(promotion: BasePromotion) {
-        await this.runUrlReward(promotion, true)
+    public async doUrlReward(promotion: BasePromotion, beforeSubmit?: () => Promise<void>) {
+        await this.runUrlReward(promotion, true, beforeSubmit)
     }
 
-    private async runUrlReward(promotion: BasePromotion, allowSessionRepair: boolean) {
+    private async runUrlReward(
+        promotion: BasePromotion,
+        allowSessionRepair: boolean,
+        beforeSubmit?: () => Promise<void>
+    ) {
         const offerId = promotion.offerId
 
         const actionId = this.bot.nextActions.reportActivity
@@ -58,6 +62,8 @@ export class UrlReward extends BaseActivity {
         )
 
         try {
+            const routerStateTree = this.bot.browser.react.pageRouterStateTree('dashboard')
+            await this.prepareSubmit(beforeSubmit)
             const { status, acknowledged, availablePoints } = await this.bot.browser.func.reportServerAction(
                 actionId,
                 [
@@ -72,7 +78,7 @@ export class UrlReward extends BaseActivity {
                 {
                     url: URLs.rewards.dashboard,
                     referer: URLs.rewards.dashboard,
-                    routerStateTree: this.bot.browser.react.routerStateTree('dashboard')
+                    routerStateTree
                 }
             )
 

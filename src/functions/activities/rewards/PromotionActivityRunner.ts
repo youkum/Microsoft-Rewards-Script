@@ -3,12 +3,9 @@ import type { BasePromotion } from '../../../interface/DashboardData'
 
 export class PromotionActivityRunner extends BaseActivity {
     public async run(promotions: BasePromotion[]): Promise<void> {
-        for (const [index, promotion] of promotions.entries()) {
+        for (const promotion of promotions) {
             try {
                 await this.runPromotion(promotion)
-                if (index < promotions.length - 1) {
-                    await this.bot.utils.wait(this.bot.utils.randomDelay(15000, 60000))
-                }
             } catch (error) {
                 this.bot.logger.error(
                     this.bot.isMobile,
@@ -51,6 +48,13 @@ export class PromotionActivityRunner extends BaseActivity {
             return
         }
 
+        const beforeSubmit = async () => {
+            if (this.executed) {
+                await this.bot.utils.wait(this.bot.utils.randomDelay(15000, 60000))
+            }
+            this.markExecuted()
+        }
+
         if (isSearchOnBing) {
             this.bot.logger.info(
                 this.bot.isMobile,
@@ -58,7 +62,7 @@ export class PromotionActivityRunner extends BaseActivity {
                 `发现活动类型 "SearchOnBing" | 标题="${promotion.title}" | offerId=${offerId}`
             )
             const page = this.bot.isMobile ? this.bot.mainMobilePage : this.bot.mainDesktopPage
-            await this.bot.activities.doSearchOnBing(promotion, page)
+            await this.bot.activities.doSearchOnBing(promotion, page, beforeSubmit)
             return
         }
 
@@ -67,7 +71,7 @@ export class PromotionActivityRunner extends BaseActivity {
             'ACTIVITY',
             `发现活动类型 "UrlReward" | 标题="${promotion.title}" | offerId=${offerId}`
         )
-        await this.bot.activities.doUrlReward(promotion)
+        await this.bot.activities.doUrlReward(promotion, beforeSubmit)
     }
 
     private logDisabled(activity: string, offerId: string): void {

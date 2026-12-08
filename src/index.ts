@@ -56,6 +56,7 @@ interface AccountStats {
     collectedPoints: number
     duration: number
     success: boolean
+    balanceVerified?: boolean
     error?: string
 }
 
@@ -64,6 +65,7 @@ interface AccountRunResult {
     finalPoints?: number
     collectedPoints: number
     skippedForBotWarning?: boolean
+    error?: string
 }
 
 const executionContext = new AsyncLocalStorage<ExecutionContext>()
@@ -603,9 +605,8 @@ export class MicrosoftRewardsBot {
             const forecast = buildRewardForecast({
                 records: readForecastHistory(getDataRoot()),
                 accounts: accountStats,
-                // Failed flows use placeholder zero balances; do not overwrite
-                // the last known balance with those placeholders.
-                currentStats: accountStats.filter(stat => stat.success),
+                // A failed activity can still have verified earnings; failed flows with no final balance cannot.
+                currentStats: accountStats.filter(stat => stat.balanceVerified ?? stat.success),
                 rewardGoal: this.config.rewardGoal
             })
             const content = `${this.buildSummaryMessage(accountStats, runStartTime, hadWorkerFailure)}\n\n${formatRewardForecast(forecast)}`
@@ -718,15 +719,20 @@ export class MicrosoftRewardsBot {
                             finalPoints: accountFinalPoints,
                             collectedPoints: collectedPoints,
                             duration: parseFloat(durationSeconds),
-                            success: true
+                            success: !result.error,
+                            balanceVerified: true,
+                            ...(result.error ? { error: result.error } : {})
                         })
 
                         this.logger.info(
                             'main',
                             'ACCOUNT-END',
                             `账户完成: ${accountEmail} | 获得积分=${collectedPoints} | 原余额=${accountInitialPoints} | 现余额=${accountFinalPoints} | 持续秒数=${durationSeconds}`,
-                            'green'
+                            result.error ? 'yellow' : 'green'
                         )
+                        if (result.error) {
+                            this.logger.error('main', 'ACCOUNT-ERROR', `${accountEmail} | 错误=${result.error}`)
+                        }
                     }
                 } else {
                     const errorDetail =
@@ -869,6 +875,16 @@ export class MicrosoftRewardsBot {
         const edgeBrowsingController = new AbortController()
         let edgeBrowsingTask: Promise<void> | null = null
         let edgeBrowsingFinished = false
+        let checkInError: string | undefined
+        const runDailyCheckIn = async (): Promise<boolean> => {
+            try {
+                return await this.activities.doDailyCheckIn()
+            } catch (error) {
+                checkInError = error instanceof Error ? error.message : String(error)
+                this.logger.error(this.isMobile, 'DAILY-CHECK-IN', `签到失败，继续后续活动 | ${checkInError}`)
+                return true // A failed submission still needs the normal interval before the next task.
+            }
+        }
 
         const closeMobileSession = async (): Promise<void> => {
             const session = mobileSession
@@ -1102,16 +1118,20 @@ export class MicrosoftRewardsBot {
                         )
                     }
                     if (this.config.workers.doPunchCards) {
-                        await this.performance.measure('activity.punchcards-mobile', () =>
-                            this.activities.doPunchCardsMobile(data)
+                        if (
+                            await this.performance.measure('activity.punchcards-mobile', () =>
+                                this.activities.doPunchCardsMobile(data)
+                            )
                         )
-                        await this.gapBetweenWorkers()
+                            await this.gapBetweenWorkers()
                     }
                     if (this.config.workers.doActivateSearchPerk) {
-                        await this.performance.measure('activity.search-perk', () =>
-                            this.activities.doActivateSearchPerk(data)
+                        if (
+                            await this.performance.measure('activity.search-perk', () =>
+                                this.activities.doActivateSearchPerk(data)
+                            )
                         )
-                        await this.gapBetweenWorkers()
+                            await this.gapBetweenWorkers()
                     }
 
                     const plan = await this.searchManager.getSearchPoints()
@@ -1140,28 +1160,38 @@ export class MicrosoftRewardsBot {
                     }
 
                     if (this.config.workers.doDailySet) {
-                        await this.performance.measure('activity.daily-set', () => this.activities.doDailySet(data))
-                        await this.gapBetweenWorkers()
+                        if (
+                            await this.performance.measure('activity.daily-set', () => this.activities.doDailySet(data))
+                        )
+                            await this.gapBetweenWorkers()
                     }
                     if (this.config.workers.doMorePromotions) {
-                        await this.performance.measure('activity.promotions', () =>
-                            this.activities.doMorePromotions(data)
+                        if (
+                            await this.performance.measure('activity.promotions', () =>
+                                this.activities.doMorePromotions(data)
+                            )
                         )
-                        await this.gapBetweenWorkers()
+                            await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doDailyCheckIn) {
-                        await this.performance.measure('activity.check-in', () => this.activities.doDailyCheckIn())
-                        await this.gapBetweenWorkers()
+                        if (await this.performance.measure('activity.check-in', runDailyCheckIn))
+                            await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doAppPromotions && appData) {
-                        await this.performance.measure('activity.app-promotions', () =>
-                            this.activities.doAppPromotions(appData)
+                        if (
+                            await this.performance.measure('activity.app-promotions', () =>
+                                this.activities.doAppPromotions(appData)
+                            )
                         )
-                        await this.gapBetweenWorkers()
+                            await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doReadToEarn) {
-                        await this.performance.measure('activity.read-to-earn', () => this.activities.doReadToEarn())
-                        await this.gapBetweenWorkers()
+                        if (
+                            await this.performance.measure('activity.read-to-earn', () =>
+                                this.activities.doReadToEarn()
+                            )
+                        )
+                            await this.gapBetweenWorkers()
                     }
 
                     if (doMobileSearch)
@@ -1183,40 +1213,54 @@ export class MicrosoftRewardsBot {
                         )
                     }
                     if (this.config.workers.doDailySet) {
-                        await this.performance.measure('activity.daily-set', () => this.activities.doDailySet(data))
-                        await this.gapBetweenWorkers()
+                        if (
+                            await this.performance.measure('activity.daily-set', () => this.activities.doDailySet(data))
+                        )
+                            await this.gapBetweenWorkers()
                     }
                     if (this.config.workers.doActivateSearchPerk) {
-                        await this.performance.measure('activity.search-perk', () =>
-                            this.activities.doActivateSearchPerk(data)
+                        if (
+                            await this.performance.measure('activity.search-perk', () =>
+                                this.activities.doActivateSearchPerk(data)
+                            )
                         )
-                        await this.gapBetweenWorkers()
+                            await this.gapBetweenWorkers()
                     }
                     if (this.config.workers.doMorePromotions) {
-                        await this.performance.measure('activity.promotions', () =>
-                            this.activities.doMorePromotions(data)
+                        if (
+                            await this.performance.measure('activity.promotions', () =>
+                                this.activities.doMorePromotions(data)
+                            )
                         )
-                        await this.gapBetweenWorkers()
+                            await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doDailyCheckIn) {
-                        await this.performance.measure('activity.check-in', () => this.activities.doDailyCheckIn())
-                        await this.gapBetweenWorkers()
+                        if (await this.performance.measure('activity.check-in', runDailyCheckIn))
+                            await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doAppPromotions && appData) {
-                        await this.performance.measure('activity.app-promotions', () =>
-                            this.activities.doAppPromotions(appData)
+                        if (
+                            await this.performance.measure('activity.app-promotions', () =>
+                                this.activities.doAppPromotions(appData)
+                            )
                         )
-                        await this.gapBetweenWorkers()
+                            await this.gapBetweenWorkers()
                     }
                     if (appAvailable && this.config.workers.doReadToEarn) {
-                        await this.performance.measure('activity.read-to-earn', () => this.activities.doReadToEarn())
-                        await this.gapBetweenWorkers()
+                        if (
+                            await this.performance.measure('activity.read-to-earn', () =>
+                                this.activities.doReadToEarn()
+                            )
+                        )
+                            await this.gapBetweenWorkers()
                     }
                     if (this.config.workers.doPunchCards) {
-                        await this.performance.measure('activity.punchcards-mobile', () =>
-                            this.activities.doPunchCardsMobile(data)
+                        if (
+                            await this.performance.measure('activity.punchcards-mobile', () =>
+                                this.activities.doPunchCardsMobile(data)
+                            )
                         )
-                        await this.gapBetweenWorkers()
+                            await this.gapBetweenWorkers()
                     }
 
                     const plan = await this.searchManager.getSearchPoints()
@@ -1321,7 +1365,7 @@ export class MicrosoftRewardsBot {
                     }`
                 )
 
-                if (this.config.workers.doClaimBonusPoints) {
+                if (this.config.workers.doClaimBonusPoints && this.nextActions.reportClaimAllPoints) {
                     await this.gapBetweenWorkers()
                     await this.performance.measure('activity.claim-bonus', () => this.activities.doClaimBonusPoints())
                 }
@@ -1361,7 +1405,8 @@ export class MicrosoftRewardsBot {
                 return {
                     initialPoints,
                     finalPoints,
-                    collectedPoints
+                    collectedPoints,
+                    ...(checkInError ? { error: checkInError } : {})
                 }
             })
         } finally {

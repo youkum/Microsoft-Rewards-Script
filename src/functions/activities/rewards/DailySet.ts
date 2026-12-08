@@ -15,7 +15,9 @@ export class DailySet extends BaseActivity {
         }
 
         this.bot.logger.info(this.bot.isMobile, 'DAILY-SET', `开始解决"每日任务"项目 | remaining=${pending.length}`)
-        await new PromotionActivityRunner(this.bot).run(pending)
+        const runner = new PromotionActivityRunner(this.bot)
+        await runner.run(pending)
+        if (runner.executed) this.markExecuted()
         this.bot.logger.info(this.bot.isMobile, 'DAILY-SET', '"每日任务"项目处理完毕')
     }
 }

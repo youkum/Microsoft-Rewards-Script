@@ -3,6 +3,15 @@ import type { HttpRequestConfig } from '../../../util/Http'
 import { randomUUID } from 'crypto'
 import { BaseActivity } from '../BaseActivity'
 
+interface CheckInResponse {
+    code?: number
+    response?: {
+        balance?: number
+        activity?: { p?: number; type?: number }
+        isDuplicate?: boolean
+    }
+}
+
 export class DailyCheckIn extends BaseActivity {
     private gainedPoints: number = 0
 
@@ -23,15 +32,34 @@ export class DailyCheckIn extends BaseActivity {
         )
 
         try {
+            this.markExecuted()
             const response = await this.submitDaily()
+            if (response.status !== 200 || (response.data?.code !== undefined && response.data.code !== 0)) {
+                throw new Error('签到请求被上游拒绝')
+            }
+            const payload = response.data?.response
+            const awarded = payload?.activity?.p
+            const isDuplicate = payload?.isDuplicate === true
 
             this.bot.logger.debug(
                 this.bot.isMobile,
                 'DAILY-CHECK-IN',
-                `已收到每日签到响应 | status=${response?.status ?? 'unknown'}`
+                `已收到每日签到响应 | status=${response.status} | activity.p=${awarded ?? '未知'} | isDuplicate=${isDuplicate}`
             )
 
-            const newBalance = Number(response?.data?.response?.balance ?? this.oldBalance)
+            let newBalance = this.validBalance(payload?.balance)
+            if (!isDuplicate && (newBalance === null || (newBalance <= this.oldBalance && (awarded ?? 0) > 0))) {
+                newBalance = this.validBalance(await this.bot.browser.func.getCurrentPoints())
+            }
+            if (isDuplicate) {
+                this.bot.logger.info(
+                    this.bot.isMobile,
+                    'DAILY-CHECK-IN',
+                    `今日签到已完成 | isDuplicate=true | pointsGained=0 | currentBalance=${this.oldBalance}`
+                )
+                return
+            }
+            if (newBalance === null) throw new Error('签到后余额无法核实，到账状态未知')
             this.gainedPoints = newBalance - this.oldBalance
 
             this.bot.logger.debug(
@@ -51,11 +79,7 @@ export class DailyCheckIn extends BaseActivity {
                     'green'
                 )
             } else {
-                this.bot.logger.warn(
-                    this.bot.isMobile,
-                    'DAILY-CHECK-IN',
-                    `每日签到完成但未获得积分 | type=103 | pointsGained=0 | currentBalance=${newBalance}`
-                )
+                throw new Error(`签到未确认到账 | activity.p=${awarded ?? '未知'} | currentBalance=${newBalance}`)
             }
         } catch (error) {
             this.bot.logger.error(
@@ -63,7 +87,12 @@ export class DailyCheckIn extends BaseActivity {
                 'DAILY-CHECK-IN',
                 `每日签到出错 | message=${error instanceof Error ? error.message : String(error)}`
             )
+            throw error
         }
+    }
+
+    private validBalance(value: unknown): number | null {
+        return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
     }
 
     private async submitDaily() {
@@ -109,7 +138,7 @@ export class DailyCheckIn extends BaseActivity {
                 `正在发送每日签到请求 | type=${jsonData.type} | url=${request.url}`
             )
 
-            return this.bot.http.request<{ response?: { balance?: number } }>(request)
+            return this.bot.http.request<CheckInResponse>(request)
         } catch (error) {
             this.bot.logger.error(
                 this.bot.isMobile,

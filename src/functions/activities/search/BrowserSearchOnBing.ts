@@ -10,7 +10,7 @@ export class SearchOnBing extends BaseActivity {
     private success = false
     private oldBalance = 0
 
-    public async doSearchOnBing(promotion: BasePromotion, page: Page) {
+    public async doSearchOnBing(promotion: BasePromotion, page: Page, beforeSubmit?: () => Promise<void>) {
         const offerId = promotion.offerId
         this.oldBalance = Number(this.bot.userData.currentPoints ?? 0)
         this.gainedPoints = 0
@@ -23,7 +23,7 @@ export class SearchOnBing extends BaseActivity {
         )
 
         try {
-            const activated = await activateSearchOnBing(this.bot, promotion)
+            const activated = await activateSearchOnBing(this.bot, promotion, () => this.prepareSubmit(beforeSubmit))
             if (!activated) {
                 this.bot.logger.warn(this.bot.isMobile, 'SEARCH-ON-BING', `搜索活动无法激活，中止 | offerId=${offerId}`)
                 return

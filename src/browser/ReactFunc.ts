@@ -524,6 +524,27 @@ export default class ReactFunc {
         return encodeURIComponent(JSON.stringify(tree))
     }
 
+    public pageRouterStateTree(segment: string): string {
+        const tree = [
+            '',
+            {
+                children: [
+                    '(nav)',
+                    {
+                        children: [segment, { children: ['__PAGE__', {}, null, null, 0] }, null, null, 0]
+                    },
+                    null,
+                    null,
+                    0
+                ]
+            },
+            null,
+            null,
+            16
+        ]
+        return encodeURIComponent(JSON.stringify(tree))
+    }
+
     public questRouterStateTree(questId: string): string {
         const tree = [
             '',

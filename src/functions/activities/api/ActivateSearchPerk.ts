@@ -92,6 +92,7 @@ export class ActivateSearchPerk extends BaseActivity {
         )
 
         try {
+            this.markExecuted()
             const { status, acknowledged } = await this.bot.browser.func.reportServerAction(actionId, [
                 live.hash,
                 activityType,

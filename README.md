@@ -4,12 +4,12 @@
 
 [![Repository](https://img.shields.io/badge/GitHub-youkum%2FMicrosoft--Rewards--Script-blue.svg)](https://github.com/youkum/Microsoft-Rewards-Script)
 [![Branch](https://img.shields.io/badge/branch-V4--china-orange.svg)](https://github.com/youkum/Microsoft-Rewards-Script/tree/V4-china)
-[![Version](https://img.shields.io/badge/version-4.3.3-blue.svg)](./package.json)
+[![Version](https://img.shields.io/badge/version-4.3.5-blue.svg)](./package.json)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](./LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D24-green.svg)](./package.json)
 [![WebUI](https://img.shields.io/badge/WebUI-Supported-brightgreen.svg)](./scripts/api/README.md)
 [![Vibe Coding](https://img.shields.io/badge/100%25-AI%20Secondary%20Developed-8A2BE2.svg)](./VIBECODING.md)
-[更新日志](./CHANGELOG.md) · [2026-12-05 更新说明](./RELEASE_NOTES_20261205.md) · [构建与部署验收](./CODEX_INSPECTION_GUIDE.md)
+[更新日志](./CHANGELOG.md) · [2026-12-08 更新说明](./RELEASE_NOTES_20261208.md) · [构建与部署验收](./CODEX_INSPECTION_GUIDE.md)
 [![Upstream](https://img.shields.io/badge/上游-TheNetsky/Microsoft--Rewards--Script-informational.svg)](https://github.com/TheNetsky/Microsoft-Rewards-Script)
 
 **基于 TypeScript · Patchright(Playwright) · 区域积分读取与可信度校验 · 独立登录保存 · WebUI 控制面板**
@@ -19,7 +19,7 @@
 </div>
 
 > [!IMPORTANT]
-> **`V4-china` 是默认维护分支。** 当前源码为 `4.3.3`，包含 Windows 自包含托盘安装版、普通停止语义修复、邮箱大小写无关的累计统计、滚动账号文件备份，以及多账号选择运行与失败补跑。部署时核对源码提交与实际验证记录；GitHub Actions 在 fork 上因使用规模被暂停，云端 CI 重新启用前以本地、Linux 容器和 Windows 托盘证据分别验收。详见 [2026-12-05 更新说明](RELEASE_NOTES_20261205.md)，升级或迁移见 [升级与回滚指南](UPGRADE_GUIDE.md)。
+> **`V4-china` 是默认维护分支。** 当前源码为 `4.3.5`，本轮包含国区活动请求、Server 酱、任务空等及签到修复，新安装或缺省配置默认开启拟人化，保留显式关闭及自定义策略。继续保留 Windows 4.3.4 一次性时序迁移、账号、会话、通知与历史数据。安装包目标为 `MicrosoftRewardsAssistant-Setup-v4.3.5.exe`；推送、打包和服务器部署状态以 [2026-12-08 更新说明](RELEASE_NOTES_20261208.md) 的实际验收记录为准。GitHub Actions 在 fork 上因使用规模暂停，云端 CI 恢复前分别记录本地、Linux 容器和 Windows 托盘证据。升级或迁移见 [升级与回滚指南](UPGRADE_GUIDE.md)。
 
 > [!NOTE]
 > 🤖 **项目维护与开发声明**：**此项目由 AI 在人类的帮助下全面接手二次开发，人工提供了开发建议和提示词优化。**
@@ -57,6 +57,8 @@
 
 > 完整历史记录见 📄 [CHANGELOG.md](./CHANGELOG.md)。
 
+- **2026-12-08（4.3.5）**：同步国区活动请求、Server 酱、空等待和签到四项上游补丁，修正签到预计积分、重复签到收益基线及部分失败账号的兑换预测；签到失败继续后续活动并保留异常与已核实收益。拟人化默认开启，保留显式关闭；日志文件及推送摘要采用明确的本地时间格式。内容及验收目标见 [更新说明](RELEASE_NOTES_20261208.md)。
+- **2026-12-07（4.3.4）**：搜索间隔改为 15～35 秒、阅读间隔改为 30～75 秒，Windows 首次升级一次性迁移耗时参数，保留其余配置和数据。详见 [更新说明](RELEASE_NOTES_20261207.md)。
 - **2026-12-05（4.3.3）**：Windows 自包含托盘安装版回归；普通停止先温和结束再超时强制；账号累计与积分历史按大小写无关邮箱合并；`config/accounts.env` 每次写入刷新备份并支持读取恢复。详见 [更新说明](RELEASE_NOTES_20261205.md)。
 - **2026-12-03**：账号管理支持勾选多个账号运行；总览可重试最近一次任务中失败或未完成的账号，保留已成功账号结果。通知包含本次所选账号的成功/失败数量与明细。
 - **2026-11-25**：
@@ -235,7 +237,7 @@
     npm start
     ```
 
-开发验证可运行 `npm test`、`npm run build`、`npm run lint` 和 `npm run format:check`。CI 会在 `V4-china` 的 Pull Request 中执行相同检查。
+开发验证可运行 `npm test`、`npm run build`、`npm run lint` 和 `npm run format:check`。`V4-china` 的 Pull Request 工作流配置了对应检查；当前 fork 的 Actions 暂停，最终提交仍需记录实际本地验证和云端恢复后的检查状态。
 
 双架构目标为 **Linux x86-64（amd64）与 ARM64**；32 位 x86/ARMv7 不在范围内。CI 分别构建两个 Dockerfile 并执行原生客户端/浏览器自检。本地尚未验证 ARM64 容器运行，需以原生 CI 通过为准。详见 [开发、验证与升级说明](DEVELOPMENT.md)。
 
@@ -420,11 +422,11 @@ docker compose restart          # 快捷重启
 | `searchSettings.clusterSearch`            | Bing 建议聚类扩展主词             | `true`               | `CONFIG_SEARCH_CLUSTER`                 |
 | `searchSettings.queryEngines`             | 查询源数组                        | `["china", "local"]` | `CONFIG_SEARCH_QUERY_ENGINES`           |
 | `searchSettings.searchResultVisitTime`    | 搜索结果页停留时间                | `20sec`              | `CONFIG_SEARCH_VISIT_TIME`              |
-| `searchSettings.searchDelay.min` / `.max` | 搜索之间的延迟                    | `6min` - `12min`     | `CONFIG_SEARCH_DELAY_MIN` / `_MAX`      |
-| `searchSettings.readDelay.min` / `.max`   | 阅读赚取的阅读间隔                | `6min` - `11min`     | `CONFIG_SEARCH_READ_DELAY_MIN` / `_MAX` |
+| `searchSettings.searchDelay.min` / `.max` | 搜索之间的延迟                    | `15sec` - `35sec`    | `CONFIG_SEARCH_DELAY_MIN` / `_MAX`      |
+| `searchSettings.readDelay.min` / `.max`   | 阅读赚取的阅读间隔                | `30sec` - `75sec`    | `CONFIG_SEARCH_READ_DELAY_MIN` / `_MAX` |
 | `searchSettings.chinaApi.appkey`          | gmya.net appkey（解除免费档限流） | `""`                 | `CONFIG_CHINA_API_APPKEY`               |
 
-> 📌 **注**：以上默认值为本仓库 `config.example.json` 的国内防风控调优值（官方上游默认更激进：30sec-1min 间隔、并行开启）。
+> 📌 **注**：4.3.4 起，新安装的搜索和阅读间隔与维护中的 Linux 部署参数对齐。Windows 覆盖升级首次启动会一次性更新间隔、账号顺序执行和两端搜索顺序执行设置，保留其余用户配置与数据；后续手动调整不会被重复覆盖。高级 `CONFIG_*` 环境变量仍优先于配置文件。间隔不保证积分入账或账号风控结果，详情见 [Windows 更新说明](RELEASE_NOTES_20261207.md)。
 
 #### 国内推荐配置
 
@@ -498,31 +500,33 @@ docker compose restart          # 快捷重启
 <details>
 <summary><b>📝 Logging / 日志</b></summary>
 
-| 设置                             | 描述                                | 默认值                 | Docker 环境变量              |
-| -------------------------------- | ----------------------------------- | ---------------------- | ---------------------------- |
-| `debugLogs`                      | 输出 DEBUG 级别日志                 | `false`                | `CONFIG_DEBUG_LOGS`          |
-| `consoleLogFilter.enabled`       | 启用控制台日志过滤                  | `false`                | `CONFIG_LOG_FILTER_ENABLED`  |
-| `consoleLogFilter.mode`          | 过滤模式（`whitelist`/`blacklist`） | `whitelist`            | `CONFIG_LOG_FILTER_MODE`     |
-| `consoleLogFilter.levels`        | 过滤的日志级别                      | `["error", "warn"]`    | `CONFIG_LOG_FILTER_LEVELS`   |
-| `consoleLogFilter.keywords`      | 过滤关键词                          | `["starting account"]` | `CONFIG_LOG_FILTER_KEYWORDS` |
-| `consoleLogFilter.regexPatterns` | 过滤正则                            | `[]`                   | 仅 config.json               |
+| 设置                             | 描述                                | 默认值                        | Docker 环境变量              |
+| -------------------------------- | ----------------------------------- | ----------------------------- | ---------------------------- |
+| `debugLogs`                      | 输出 DEBUG 级别日志                 | 示例 `true`，缺省回退 `false` | `CONFIG_DEBUG_LOGS`          |
+| `consoleLogFilter.enabled`       | 启用控制台日志过滤                  | `false`                       | `CONFIG_LOG_FILTER_ENABLED`  |
+| `consoleLogFilter.mode`          | 过滤模式（`whitelist`/`blacklist`） | `whitelist`                   | `CONFIG_LOG_FILTER_MODE`     |
+| `consoleLogFilter.levels`        | 过滤的日志级别                      | `["error", "warn"]`           | `CONFIG_LOG_FILTER_LEVELS`   |
+| `consoleLogFilter.keywords`      | 过滤关键词                          | `["starting account"]`        | `CONFIG_LOG_FILTER_KEYWORDS` |
+| `consoleLogFilter.regexPatterns` | 过滤正则                            | `[]`                          | 仅 config.json               |
 
-> 📌 日志默认全量写入 `logs/YYYY-MM-DD.log`（按本地日期分文件），进程启动时自动清理 90 天前的旧文件（`src/logging/Logger.ts` 中的 `LOG_RETENTION_DAYS` 可调整）。
+> 📌 通过 DEBUG 开关的日志先写入数据目录的 `logs/YYYY-MM-DD.log`，再应用控制台和 webhook 过滤。文件按本地日期分档，追加 `YYYY-MM-DD HH:mm:ss.SSS` 时间；推送摘要使用本地 `YYYY-MM-DD HH:mm:ss`。每进程首次写日志时清理 90 天前的日期日志。新安装示例启用 DEBUG；已有开关及环境覆盖保留，`-dev` 也会开启 DEBUG。签到响应、实际余额入账和重复签到分别记录，响应中的奖励值不能直接当作收益。
 
 </details>
 
 <details>
-<summary><b>🧬 Humanize / 拟人化运行策略（V4-china 特有，默认关闭）</b></summary>
+<summary><b>🧬 Humanize / 拟人化运行策略（V4-china 特有，默认开启）</b></summary>
 
-降低风控特征的运行策略集合。`humanize.enabled=false`（默认）时以下全部不生效，行为与原版一致。
+4.3.5 起，新安装或缺省 `humanize` / `enabled` 的配置默认启用这组运行策略；显式 `humanize.enabled=false` 继续保留，此时静默时段、目标比例和阅读篇数策略不生效。搜索结果的随机滚动、随机点击及随机间隔由 `searchSettings` 独立控制，示例中滚动和点击均为 `true`。
 
-| 设置                                       | 描述                                                                                                  | 默认值         | Docker 环境变量                                    |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------- | -------------- | -------------------------------------------------- |
-| `humanize.enabled`                         | 总开关                                                                                                | `false`        | `CONFIG_HUMANIZE_ENABLED`                          |
-| `humanize.skipWhenCompletedToday`          | 当天已成功运行过（`logs/last-success.txt`）则再次启动时直接退出，配合早晚两次定时实现"兜底轮自动跳过" | `false`        | `CONFIG_HUMANIZE_SKIP_WHEN_COMPLETED`              |
-| `humanize.quietHours`                      | 静默时段数组；运行中进入时段自动挂起到结束，启动时落在时段内也等待后再跑。支持 `start > end` 跨午夜   | `[]`           | 仅 config.json                                     |
-| `humanize.searchTargetRatio.min` / `.max`  | 每轮搜索目标完成度随机区间（移动/桌面各自抽取），保留分向下取整到 3 的倍数                            | `0.85` - `1.0` | `CONFIG_HUMANIZE_SEARCH_TARGET_RATIO_MIN` / `_MAX` |
-| `humanize.readToEarnArticles.min` / `.max` | Read-to-Earn 每轮随机阅读篇数上限区间                                                                 | `7` - `10`     | `CONFIG_HUMANIZE_READ_TO_EARN_MIN` / `_MAX`        |
+默认策略包含工作日 12:00～14:30 的静默时段（按进程本地时区）、85%～100% 搜索目标和 7～10 篇阅读上限；`skipWhenCompletedToday=false`。静默时段会挂起等待，随机目标可能保留部分额度。升级保留显式开关、自定义比例、阅读上限及空静默数组；旧配置明确关闭时，需要在配置或 `CONFIG_HUMANIZE_ENABLED=true` 中显式开启。
+
+| 设置                                       | 描述                                                                                                  | 默认值              | Docker 环境变量                                    |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------- | -------------------------------------------------- |
+| `humanize.enabled`                         | 总开关，新安装及缺省开启，保留显式关闭                                                                | `true`              | `CONFIG_HUMANIZE_ENABLED`                          |
+| `humanize.skipWhenCompletedToday`          | 当天已成功运行过（`logs/last-success.txt`）则再次启动时直接退出，配合早晚两次定时实现"兜底轮自动跳过" | `false`             | `CONFIG_HUMANIZE_SKIP_WHEN_COMPLETED`              |
+| `humanize.quietHours`                      | 静默时段数组；命中策略检查点时等待到结束，支持 `start > end` 跨午夜；`[]` 关闭静默                    | 工作日 12:00～14:30 | 仅 config.json                                     |
+| `humanize.searchTargetRatio.min` / `.max`  | 每轮搜索目标完成度随机区间（移动/桌面各自抽取），保留分向下取整到 3 的倍数                            | `0.85` - `1.0`      | `CONFIG_HUMANIZE_SEARCH_TARGET_RATIO_MIN` / `_MAX` |
+| `humanize.readToEarnArticles.min` / `.max` | Read-to-Earn 每轮随机阅读篇数上限区间                                                                 | `7` - `10`          | `CONFIG_HUMANIZE_READ_TO_EARN_MIN` / `_MAX`        |
 
 `quietHours` 规则示例（days 支持全名或缩写，未列出的天不静默）：
 

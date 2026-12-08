@@ -10,7 +10,7 @@ export class AppReward extends BaseActivity {
 
     private oldBalance: number = this.bot.userData.currentPoints
 
-    public async doAppReward(promotion: Promotion) {
+    public async doAppReward(promotion: Promotion, beforeSubmit?: () => Promise<void>) {
         if (!this.bot.accessToken) {
             this.bot.logger.warn(this.bot.isMobile, 'APP-REWARD', '跳过：应用访问令牌不可用，此活动需要它！')
             return
@@ -61,6 +61,8 @@ export class AppReward extends BaseActivity {
                 `正在发送活动请求 | offerId=${offerId} | url=${request.url}`
             )
 
+            await beforeSubmit?.()
+            this.markExecuted()
             const response = await this.bot.http.request<{ response?: { balance?: number } }>(request)
 
             this.bot.logger.debug(

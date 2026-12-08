@@ -17,16 +17,23 @@ export class AppPromotions extends BaseActivity {
             return
         }
 
+        if (!this.bot.accessToken) {
+            this.bot.logger.warn(this.bot.isMobile, 'APP-PROMOTIONS', '跳过：应用访问令牌不可用，此活动需要它！')
+            return
+        }
+
         this.bot.logger.info(
             this.bot.isMobile,
             'APP-PROMOTIONS',
             `开始解决"应用推广"项目 | remaining=${pending.length}`
         )
-        for (const [index, promotion] of pending.entries()) {
-            await this.bot.activities.doAppReward(promotion)
-            if (index < pending.length - 1) {
-                await this.bot.utils.wait(this.bot.utils.randomDelay(5000, 15000))
-            }
+        for (const promotion of pending) {
+            await this.bot.activities.doAppReward(promotion, async () => {
+                if (this.executed) {
+                    await this.bot.utils.wait(this.bot.utils.randomDelay(5000, 15000))
+                }
+                this.markExecuted()
+            })
         }
         this.bot.logger.info(this.bot.isMobile, 'APP-PROMOTIONS', '"应用推广"项目处理完毕')
     }

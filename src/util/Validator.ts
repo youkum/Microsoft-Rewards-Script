@@ -3,7 +3,7 @@ import semver from 'semver'
 import ms, { StringValue } from 'ms'
 import pkg from '../../package.json'
 
-import { Config } from '../interface/Config'
+import { Config, HumanizeConfig } from '../interface/Config'
 import { Account } from '../interface/Account'
 import { normalizeCountry, normalizeLanguageTag } from './Locale'
 import { parseBrowserProxyUrl } from './Proxy'
@@ -61,8 +61,16 @@ const QuietHoursRuleSchema = z.object({
     end: z.string()
 })
 
+const defaultHumanize = {
+    enabled: true,
+    skipWhenCompletedToday: false,
+    quietHours: [{ days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], start: '12:00', end: '14:30' }],
+    searchTargetRatio: { min: 0.85, max: 1 },
+    readToEarnArticles: { min: 7, max: 10 }
+} satisfies HumanizeConfig
+
 const HumanizeSchema = z.object({
-    enabled: z.boolean().optional(),
+    enabled: z.boolean().default(true),
     skipWhenCompletedToday: z.boolean().optional(),
     quietHours: z.array(QuietHoursRuleSchema).optional(),
     searchTargetRatio: HumanizeRangeSchema.optional(),
@@ -124,6 +132,13 @@ const WebhookSchema = z.object({
             title: z.string().optional(),
             template: z.enum(['txt', 'html', 'markdown']).optional(),
             channel: z.string().optional()
+        })
+        .optional(),
+    serverchan: z
+        .object({
+            enabled: z.boolean().optional(),
+            sendKey: z.string(),
+            title: z.string().optional()
         })
         .optional(),
     clawbot: z
@@ -208,7 +223,7 @@ export const ConfigSchema = z.object({
             targetPoints: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable().default(null)
         })
         .default({ name: '100元礼品卡', faceValue: 100, targetPoints: null }),
-    humanize: HumanizeSchema.optional()
+    humanize: HumanizeSchema.default(defaultHumanize)
 })
 
 const AccountProxySchema = z
@@ -295,6 +310,7 @@ export const AccountSchema = z.object({
 })
 
 const defaultConfig: Config = {
+    humanize: defaultHumanize,
     sessionPath: 'sessions',
     headless: true,
     browserChannel: 'chromium',

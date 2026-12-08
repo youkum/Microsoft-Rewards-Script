@@ -21,7 +21,31 @@ The API can:
 
 The HTTP server uses Node.js built-ins; proxy tests use the project's proxy-agent
 dependencies. API scripts follow the project's ESM `.js` convention. Current
-changes and verification scope are recorded in [the 2026-12-05 notes](../../RELEASE_NOTES_20261205.md).
+4.3.5 changes, validation results and deployment status are recorded in
+[the 2026-12-08 notes](../../RELEASE_NOTES_20261208.md).
+
+The four upstream adaptations cover the CN activity request tree, ServerChan,
+waiting only after attempted activities, and daily check-in responses/failure
+isolation. Review corrections preserve the balance baseline on duplicate
+check-ins, calculate check-in estimates through day seven without treating
+refresh timestamps as completion, and include verified earnings from partially
+failed accounts in forecasts. A failed check-in allows later tasks to continue
+while retaining the account error and retry eligibility. Notification statistics
+and HTTP/SSE formats remain unchanged. ServerChan warnings omit credentials,
+request URLs and response bodies; HTTP 429 keeps its existing silent handling.
+
+New installations and missing `humanize` / `enabled` fields default to enabled
+in 4.3.5. Explicit `enabled:false` and custom policy values remain intact. Defaults
+are weekday quiet hours 12:00–14:30 in the bot process's local timezone, a search
+target ratio of 0.85–1, 7–10 reading articles, and
+`skipWhenCompletedToday:false`. Scrolling/clicking remain independent settings.
+An existing explicitly disabled server requires a separate configuration update;
+check `CONFIG_HUMANIZE_ENABLED` and other environment overrides before starting.
+
+File logs use local `YYYY-MM-DD HH:mm:ss.SSS` timestamps and dated files retain
+90 days; summary notifications use local `YYYY-MM-DD HH:mm:ss`. The example
+enables DEBUG, while missing-config fallback stays disabled. Existing DEBUG and
+output filters are retained, and DEBUG responses do not add earnings.
 
 ---
 
@@ -299,7 +323,7 @@ A successful response looks like:
 {
     "ok": true,
     "name": "microsoft-rewards-script",
-    "version": "4.1.0",
+    "version": "4.3.5",
     "state": "idle",
     "uptimeSec": 12,
     "authRequired": true
@@ -480,7 +504,7 @@ console.log(data)
 ```json
 {
     "name": "microsoft-rewards-script",
-    "version": "4.1.0",
+    "version": "4.3.5",
     "message": "Control API",
     "authRequired": true,
     "stateless": true,
@@ -559,7 +583,7 @@ Representative response:
 ```jsonc
 {
     "name": "microsoft-rewards-script",
-    "version": "4.1.0",
+    "version": "4.3.5",
     "state": "running",
     "pid": 18420,
     "startedAt": "2026-07-14T09:30:00.000Z",
@@ -569,7 +593,7 @@ Representative response:
     "logBufferSize": 2000,
     "latestLogId": 418,
     "run": {
-        "version": "4.1.0",
+        "version": "4.3.5",
         "clusters": 1,
         "accountsTotal": 2,
         "accountsSeen": 1,
@@ -875,7 +899,7 @@ console.log(data.runs)
                 "signal": null,
                 "at": "2026-07-14T09:36:12.000Z"
             },
-            "version": "4.1.0",
+            "version": "4.3.5",
             "collected": 312,
             "accounts": [
                 {
@@ -915,6 +939,11 @@ This endpoint is not durable. Use `GET /points/history` for persistent
 Rewards-task records; login maintenance remains only in `/history`.
 
 ### `GET /accounts`
+
+An account with a failed or unconfirmed check-in keeps its verified earnings, but
+the account result is unsuccessful and remains eligible for retry. Later reading
+and search stages still run. Empty activity stages skip their gap; submitted work
+retains its normal interval. These rules apply to both task execution modes.
 
 Returns every configured account slot discovered from `ACCOUNT_<N>_EMAIL`
 variables in `.env`, matching the bot's own loader. Missing slot numbers are
@@ -1747,6 +1776,14 @@ be recovered from this stateless API.
 
 ## Reading and editing configuration
 
+Configuration writes take effect when the next bot process loads the settings.
+For 4.3.5, validate humanize defaults with `humanizeDefaults.test.js`, retain
+explicitly disabled/custom policies, and check runtime environment overrides.
+`GET /config` reads the saved file; it does not prove which environment overrides
+the bot will apply. Updating configuration or previewing notifications sends no
+notification. See [the upgrade guide](../../UPGRADE_GUIDE.md) for data retention
+and separate deployment checks.
+
 ### `GET /config`
 
 Reads the first available `config.json` from the supported repository paths.
@@ -2300,7 +2337,7 @@ After the HTTP server begins listening, it writes one machine-readable line to
 stdout:
 
 ```text
-__API_READY__ {"host":"127.0.0.1","port":3010,"pid":1234,"name":"microsoft-rewards-script","version":"4.1.0","auth":true}
+__API_READY__ {"host":"127.0.0.1","port":3010,"pid":1234,"name":"microsoft-rewards-script","version":"4.3.5","auth":true}
 ```
 
 A launcher can wait for this line rather than relying on a fixed startup delay.

@@ -72,9 +72,9 @@ type apiStatusPayload struct {
 		Question string `json:"question"`
 	} `json:"prompt"`
 	Run *struct {
-		Collected     int    `json:"collected"`
-		AccountsSeen  int    `json:"accountsSeen"`
-		AccountsTotal int    `json:"accountsTotal"`
+		Collected     int `json:"collected"`
+		AccountsSeen  int `json:"accountsSeen"`
+		AccountsTotal int `json:"accountsTotal"`
 		Live          *struct {
 			CurrentAccount string `json:"currentAccount"`
 		} `json:"live"`
@@ -108,29 +108,29 @@ type pathsConfig struct {
 }
 
 type appController struct {
-	mu           sync.RWMutex
-	hwnd         uintptr
-	hInst        uintptr
-	job          syscall.Handle
-	paths        pathsConfig
-	settings     traySettings
-	port         int
-	version      string
-	authRequired bool
-	apiReady     bool
-	botState     string // "idle" | "starting" | "running" | "stopping"
-	currentAcct  string
-	collected    int
-	seenAccts    int
-	totalAccts   int
-	hasPrompt    bool
-	promptText   string
-	headless     bool
-	schedEnabled bool
-	schedCron    string
+	mu               sync.RWMutex
+	hwnd             uintptr
+	hInst            uintptr
+	job              syscall.Handle
+	paths            pathsConfig
+	settings         traySettings
+	port             int
+	version          string
+	authRequired     bool
+	apiReady         bool
+	botState         string // "idle" | "starting" | "running" | "stopping"
+	currentAcct      string
+	collected        int
+	seenAccts        int
+	totalAccts       int
+	hasPrompt        bool
+	promptText       string
+	headless         bool
+	schedEnabled     bool
+	schedCron        string
 	lastExitNotified bool
 	promptNotified   bool
-	shuttingDown bool
+	shuttingDown     bool
 
 	icons struct {
 		idle    uintptr
@@ -143,10 +143,10 @@ type appController struct {
 	lastLeftClick    time.Time
 	menuOpen         bool
 
-	apiCmd     *exec.Cmd
-	apiCancel  context.CancelFunc
-	sseCancel  context.CancelFunc
-	httpClient *http.Client
+	apiCmd        *exec.Cmd
+	apiCancel     context.CancelFunc
+	sseCancel     context.CancelFunc
+	httpClient    *http.Client
 	trayAdded     bool
 	addWarnLogged bool
 	readyLogged   bool
@@ -355,7 +355,7 @@ func findChromeExe(browsersDir string) string {
 func readAppVersion(appDir string) string {
 	raw, err := os.ReadFile(filepath.Join(appDir, "package.json"))
 	if err != nil {
-		return "4.3.3"
+		return "4.3.5"
 	}
 	var pkg struct {
 		Version string `json:"version"`
@@ -363,7 +363,7 @@ func readAppVersion(appDir string) string {
 	if json.Unmarshal(raw, &pkg) == nil && pkg.Version != "" {
 		return pkg.Version
 	}
-	return "4.3.3"
+	return "4.3.5"
 }
 
 func ensureDataDirInitialized(p pathsConfig) error {
@@ -411,6 +411,14 @@ func ensureDataDirInitialized(p pathsConfig) error {
 				cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 				_ = cmd.Run()
 			}
+		}
+	}
+	timingScript := filepath.Join(p.AppDir, "scripts", "main", "windowsTiming.cjs")
+	if _, err := os.Stat(timingScript); err == nil {
+		cmd := exec.Command(p.NodeExe, timingScript, p.DataDir)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		if output, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("Windows task timing update failed: %w: %s", err, strings.TrimSpace(string(output)))
 		}
 	}
 	return nil

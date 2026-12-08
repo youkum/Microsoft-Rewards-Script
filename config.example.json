@@ -43,12 +43,12 @@
         "queryEngines": ["china", "local"],
         "searchResultVisitTime": "20sec",
         "searchDelay": {
-            "min": "6min",
-            "max": "12min"
+            "min": "15sec",
+            "max": "35sec"
         },
         "readDelay": {
-            "min": "6min",
-            "max": "11min"
+            "min": "30sec",
+            "max": "75sec"
         },
         "chinaApi": {
             "appkey": ""
@@ -121,7 +121,7 @@
         "targetPoints": null
     },
     "humanize": {
-        "enabled": false,
+        "enabled": true,
         "skipWhenCompletedToday": false,
         "quietHours": [
             {

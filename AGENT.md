@@ -7,7 +7,7 @@ This repository contains the optimized China edition of Microsoft Rewards Script
 
 > **AI reviewers / new agents: start with [`AI-HANDOFF.md`](./AI-HANDOFF.md)** — it documents the current
 > points data-quality model, independent account login, persistent settings/history, proxy contracts, and verification scope.
-> Current user-facing changes and deployment steps are summarized in [`RELEASE_NOTES_20261205.md`](./RELEASE_NOTES_20261205.md).
+> Current 4.3.5 changes, validation results and deployment status are summarized in [`RELEASE_NOTES_20261208.md`](./RELEASE_NOTES_20261208.md). The Windows installer and checksum remain local; publish only source and documentation to GitHub.
 
 ## Essential Knowledge for AI Coding Agents
 
@@ -43,5 +43,13 @@ This repository contains the optimized China edition of Microsoft Rewards Script
 9. **Keep account identity and Windows stop semantics stable**. Lifetime/history joins use case-insensitive email keys while preserving display casing. Windows normal stop must attempt process-tree termination without `/F`; reserve `/F` for explicit force or timeout.
 10. **Refresh account-file recovery data**. Each successful `config/accounts.env` write refreshes `.bak`, and unreadable primary files fall back to the latest backup. Never log, commit, or package the credential contents.
 11. **Treat Windows as a first-class target without changing Linux data contracts**. The tray sets `MRS_APP_DIR` and `MRS_DATA_DIR`; Windows schedules return `application: "windows-scheduler"`, while Linux Docker continues to use cron. Run Go tray tests and Windows package smoke checks when those files change.
+
+12. **Keep the Windows 4.3.4 timing migration one-time and scoped**. `scripts/main/windowsTiming.cjs` runs before API startup, changes only task timing/concurrency fields, and marks `config/windows-timing-20261207.json` after successful atomic config persistence. Preserve unrelated configuration, account files, sessions and history, and never reapply the preset over later user edits. New search/read defaults are 15–35 / 30–75 seconds; advanced environment overrides still take precedence.
+
+13. **Preserve the 2026-12-08 upstream patch contracts**. UrlReward alone uses `pageRouterStateTree`; verified balances still establish earnings. Activity wrappers report `executed` so empty stages skip gaps and submitted work retains its interval. A check-in failure continues later tasks, preserves verified earnings, and reaches account history, summaries and retry selection as an error. `activity.p` never substitutes for a verified balance. Keep ServerChan configuration in the schema and warning output free of credentials.
+
+14. **Preserve the 4.3.5 humanize defaults and explicit choices**. New or missing `humanize` / `enabled` defaults on; retain explicit `false` and custom policy values. Defaults are weekday 12:00–14:30 quiet hours in process-local time, search ratio 0.85–1, reading 7–10 articles and `skipWhenCompletedToday=false`. Random scrolling/clicking are independent search settings. Verify with `humanizeDefaults.test.js`; enabling an existing explicitly disabled deployment is a separate configuration change.
+
+15. **Keep the three review corrections and logging contracts**. Check-in estimates ignore `last_updated` and include day seven; duplicate responses cannot overwrite the current balance baseline; forecasts include verified gains from partially failed accounts but exclude unknown balance placeholders. Preserve log/statistics markers. Log files use local `YYYY-MM-DD HH:mm:ss.SSS`, summaries use local seconds, and dated logs retain 90 days. The example enables DEBUG while missing-config fallback stays off. Record actual final checks, EXE `MicrosoftRewardsAssistant-Setup-v4.3.5.exe`, GitHub revision and deployment separately; the prior 214-test run is not verification of the new defaults.
 
 AI handoff uses the current checkout and repository documentation. The standalone offline AI distribution has been withdrawn.

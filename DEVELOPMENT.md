@@ -1,6 +1,6 @@
 # 开发、验证与升级
 
-当前入口为 `V4-china` 源码、[2026-12-05 更新说明](RELEASE_NOTES_20261205.md) 与 [AI 交接指南](AI-HANDOFF.md)。离线 AI 分发包已撤下，依赖与浏览器按本指南安装。
+当前入口为 `V4-china` 的 `4.3.5` 源码、[2026-12-08 更新说明](RELEASE_NOTES_20261208.md) 与 [AI 交接指南](AI-HANDOFF.md)。离线 AI 分发包已撤下，依赖与浏览器按本指南安装。
 
 ## 平台范围与验证状态
 
@@ -18,6 +18,7 @@ CI 的 `container-smoke` 矩阵在原生 amd64、ARM64 runner 分别构建 `Dock
 npm ci --include=optional --ignore-scripts
 npm run build
 npm test
+npm run test:log-parser
 npm run test:performance
 npm run test:preview
 bash scripts/tests/docker-fixtures.sh
@@ -31,14 +32,16 @@ npm run benchmark:api
 
 `npm test` 自动包含 `scripts/api/*.test.js` 和 `scripts/api/web/*.test.js`。HTTP 合约测试复制代码到临时目录，使用假账号和有限本地 mock 进程。测试不需要真实凭证。没有 Windows 符号链接权限时，3 个 Docker 符号链接回归会显式跳过；Linux 发布检查仍必须执行这些用例。
 
+4.3.5 四项上游补丁使用 `routerStateTree.test.js`、`serverchan.test.js`、`workerExecution.test.js`、`dailyCheckIn.test.js` 和 `rewardsData.test.js` 验证请求头、配置保留、脱敏告警、执行标记、空等及签到隔离；三项审查修正覆盖签到预计积分与第七天、重复签到不改基线、部分失败的核实收益参与预测。`humanizeDefaults.test.js` 新增 3 项检查新安装/缺省开启及显式关闭、自定义值保留；日志标记继续通过解析回归。最终 Windows 安装包构建环境中 217 项全部通过（包括符号链接用例），Go 托盘 5 项通过；Linux amd64 隔离构建及回归通过。安装包及校验文件仅保留本地，GitHub 发布源码和文档；真实积分入账、通知送达及 ARM64/标准双 Dockerfile 矩阵仍需另行验收。
+
 Windows x64 安装包和托盘验证：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\installer\build.ps1
-go test -count=1 -v .\windows\tray\...
+go -C windows/tray test -count=1 -v ./...
 ```
 
-默认构建先运行完整上游测试；本机权限暂不允许符号链接测试时可传入 `-SkipUpstreamTests`，但必须先在 Linux 或具备符号链接权限的环境补跑 `npm test`。产物位于 `windows\dist-installer\`。安装包归档可使用 Inno Unpacker 做逐文件完整性检查，解包后的托盘应返回 `4.3.3`、`application: "windows-scheduler"`，并成功启动内置 Chromium。
+默认构建先运行完整上游测试；本机权限暂不允许符号链接测试时可传入 `-SkipUpstreamTests`，但必须先在 Linux 或具备符号链接权限的环境补跑 `npm test`。目标产物为 `windows\dist-installer\MicrosoftRewardsAssistant-Setup-v4.3.5.exe`。记录 SHA-256，安装包归档可使用 Inno Unpacker 做逐文件完整性检查，解包后的托盘应返回 `4.3.5`、`application: "windows-scheduler"`，并成功启动内置 Chromium。沿用 4.3.4 时序迁移标记，不重置用户后续间隔编辑。
 
 `benchmark:api` 使用 100 个模拟账号、20 次历史记录，先断言优化前后响应相等，再比较中位数。一次 Windows x64 测量约为 22.8ms → 0.39ms；结果随硬件变化，不代表真实账号任务的运行时长。SSE 在线时每 5 秒只请求 `/points`；断线时恢复 `/status` 兜底。刷新控制器保证单个视图无并行刷新，并在退出或路由切换时取消请求和计时器。
 
@@ -52,6 +55,8 @@ go test -count=1 -v .\windows\tray\...
 - `getDashboardData()` 顺序为区域 Flyout HTTP → 浏览器 `page.request` → 旧 Rewards API → 未核实本地对象。旧接口同账号失败后不反复请求；DOM/React 仅属于独立的余额探测路径。CN 使用 `cn.bing.com`，其他地区使用 `www.bing.com`。
 - 保留 `dataQuality` 的余额/搜索/活动标记及汇总的 `balanceVerified`；未知配额不算已完成，未知起止余额不结算成功收益。每账号重置余额、活动上下文与降级状态。
 - DEBUG 响应不累计收益，阅读/搜索累计汇总与 INFO 增量不得重复计数。搜索额度变化及签到 HTTP 成功需与余额入账分开验证。
+- 日志文件追加本地 `YYYY-MM-DD HH:mm:ss.SSS`，摘要用本地秒级时间；日期日志保留 90 天。示例 `debugLogs=true`、缺省回退 `false`，保留既有开关及过滤规则，不输出通知凭据或响应敏感正文。
+- humanize 新安装及缺省段/开关默认开启，显式 `false`、空静默数组和自定义范围保留。默认工作日 12:00～14:30（进程本地时区）静默、搜索 85%～100%、阅读 7～10 篇、当天去重关闭；滚动/点击独立。既有服务器从明确关闭改为开启属于另行配置变更，核对环境覆盖后验收。
 - `POST /accounts/:index/login` 只登录一个配置账号；`platform` 为 `mobile`、`desktop`、`both`（默认手机先行）。两端保存前都需核实上游余额和搜索额度。失败不保存未验证会话，关闭浏览器时不覆盖旧会话。
 - 登录状态避免仅凭域名判定成功，使用共享会话 Flyout 核实，未认证 `/about` 重新进入区域认证。网络导航有限重试并保留错误，认证请求日志仅含域名/错误码，按运行去重并清理监听器。回归覆盖公开介绍页、有效旧会话、网络错误恢复和失败不保存。
 - 维护运行在日志前标记 `mode: "login"`，跳过活动上下文初始化、任务、App 令牌、每日/静默时间规则和任务通知；成功或失败均退出并释放锁。`/history` 保留维护记录，积分历史和账号战绩排除它们。
@@ -117,7 +122,7 @@ docker run --rm --init --network none --shm-size=256m --entrypoint node \
 3. 检查 `compose.override.yaml`：默认随 Compose 自动加载，要求 `.env` 配置 `API_TOKEN`；浏览器登录还需要 `DASHBOARD_PASSWORD`。可以用 `docker compose config --quiet` 检查插值，避免把完整配置输出到日志。
 4. 执行 `docker compose up -d --build`。默认 `RUN_ON_START=false` 且初始计划为空，先手动检查；已持久化的 `schedule.json` 仍优先，请在维护前停用已有调度。
 5. 检查健康状态、静态模块加载与登录，并确认账号/历史/配置数据保留。Web 文件改变后刷新页面；在账号管理使用“保存登录会话”验证认证及上游余额/额度读取，确认只选择该账号、每端保存并退出，积分历史不新增维护记录。普通积分任务另行验证。
-   代理相关更新后按 `Ctrl + F5` 刷新，核对完整地址与悬停文本，分别检查有效出口 IP、IP 查询不可用及连接失败三种结果，详见 [当前更新说明](RELEASE_NOTES_20261205.md)。
+   代理相关更新后按 `Ctrl + F5` 刷新，核对完整地址与悬停文本，分别检查有效出口 IP、IP 查询不可用及连接失败三种结果，详见 [当前更新说明](RELEASE_NOTES_20261208.md)。
 6. 回滚时使用此前记录的源码和镜像；如新版本更改了持久化格式，先停服务，再恢复相匹配的备份。2026-11-21 新增 `config/run-history.json`，旧版可忽略它，勿删除新统计文件。
 
 配置的原子写入共用 `scripts/atomicFile.cjs`，先解析真实路径再替换，禁止直接 rename 覆盖 Docker 符号链接。`runHistory.js` 将最近记录和独立账号累计统计写入一个快照；任务水位及同时间运行标识防止旧 JSONL 导入、备份恢复重复计数。积分报表仍单独按时间查询和轮转。修改这些逻辑时运行 `persistence.test.js` 与 HTTP 连续重启测试，验证小记录上限、历史轮转、登录隔离、备份损坏及设置保留；不要用生产账号或通知作为测试数据。

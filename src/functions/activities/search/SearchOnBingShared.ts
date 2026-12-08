@@ -10,7 +10,11 @@ interface ActivityQueries {
     queries: string[]
 }
 
-export async function activateSearchOnBing(bot: MicrosoftRewardsBot, promotion: BasePromotion): Promise<boolean> {
+export async function activateSearchOnBing(
+    bot: MicrosoftRewardsBot,
+    promotion: BasePromotion,
+    beforeSubmit?: () => Promise<void>
+): Promise<boolean> {
     const offerId = promotion.offerId
     const actionId = bot.nextActions.reportActivity
 
@@ -25,6 +29,8 @@ export async function activateSearchOnBing(bot: MicrosoftRewardsBot, promotion: 
         bot.logger.warn(bot.isMobile, 'SEARCH-ON-BING-ACTIVATE', `跳过 ${offerId}: 激活活动无可用 hash`)
         return false
     }
+
+    await beforeSubmit?.()
 
     try {
         const { status, acknowledged } = await bot.browser.func.reportServerAction(actionId, [

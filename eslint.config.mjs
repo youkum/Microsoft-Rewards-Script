@@ -6,6 +6,7 @@ import globals from 'globals'
 export default tseslint.config(
     {
         ignores: [
+            '.dev/**',
             'dist/**',
             'node_modules/**',
             'diagnostics/**',

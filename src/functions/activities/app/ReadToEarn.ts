@@ -61,6 +61,7 @@ export class ReadToEarn extends BaseActivity {
                     data: JSON.stringify(jsonData)
                 }
 
+                this.markExecuted()
                 const response = await this.bot.http.request<{ response?: { balance?: number } }>(request)
 
                 this.bot.logger.debug(

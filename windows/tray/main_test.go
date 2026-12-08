@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -75,6 +76,47 @@ func TestEnsureDataDirInitializedAndReadSSE(t *testing.T) {
 	app.readSSEStream(strings.NewReader(stream))
 	if app.botState != "running" || app.collected != 150 || app.currentAcct != "u@example.com" {
 		t.Fatalf("unexpected SSE state: state=%s collected=%d acct=%s", app.botState, app.collected, app.currentAcct)
+	}
+}
+
+func TestEnsureDataDirRunsTimingMigrationAndReportsFailure(t *testing.T) {
+	nodeExe, err := exec.LookPath("node.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fail := range []bool{false, true} {
+		t.Run(fmt.Sprintf("failure=%v", fail), func(t *testing.T) {
+			dir := t.TempDir()
+			appDir := filepath.Join(dir, "app")
+			dataDir := filepath.Join(dir, "data")
+			scriptDir := filepath.Join(appDir, "scripts", "main")
+			if err := os.MkdirAll(scriptDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(appDir, "config.example.json"), []byte(`{"headless":false}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			script := `require('node:fs').writeFileSync(require('node:path').join(process.argv[2], 'timing-called'), '1')`
+			if fail {
+				script = `console.error('synthetic migration failure'); process.exitCode = 2`
+			}
+			if err := os.WriteFile(filepath.Join(scriptDir, "windowsTiming.cjs"), []byte(script), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := ensureDataDirInitialized(pathsConfig{AppDir: appDir, DataDir: dataDir, LogsDir: filepath.Join(dataDir, "logs"), NodeExe: nodeExe})
+			if fail {
+				if err == nil || !strings.Contains(err.Error(), "synthetic migration failure") {
+					t.Fatalf("expected migration error, got %v", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(filepath.Join(dataDir, "timing-called")); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

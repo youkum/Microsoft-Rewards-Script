@@ -404,13 +404,16 @@ export default class BrowserFunc {
                     const pointProgress = parseInt(attrs.pointprogress ?? '0', 10) || 0
                     readToEarn = Math.max(0, pointMax - pointProgress)
                 } else if (attrs.type === 'checkin') {
-                    const progress = parseInt(attrs.progress ?? '0', 10) || 0
-                    const checkInDay = progress % 7
-                    const lastUpdated = new Date(attrs.last_updated ?? '')
-                    const today = new Date()
-
-                    if (checkInDay < 6 && today.getDate() !== lastUpdated.getDate()) {
-                        checkIn = parseInt(attrs[`day_${checkInDay + 1}_points`] ?? '0', 10) || 0
+                    const progress = Number(attrs.progress)
+                    if (
+                        attrs.complete?.toLowerCase() !== 'true' &&
+                        attrs.hidden?.toLowerCase() !== 'true' &&
+                        attrs.give_eligible?.toLowerCase() !== 'false' &&
+                        Number.isInteger(progress) &&
+                        progress >= 0
+                    ) {
+                        const points = Number(attrs[`day_${(progress % 7) + 1}_points`])
+                        if (Number.isFinite(points) && points >= 0) checkIn = points
                     }
                 }
             }

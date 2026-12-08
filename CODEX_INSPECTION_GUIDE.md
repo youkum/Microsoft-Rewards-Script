@@ -1,8 +1,8 @@
 # Microsoft Rewards Script (V4-china) 验收指南
 
-本文件用于复现验收，不是生产部署证明。项目关系及许可见 [第三方声明](THIRD-PARTY-NOTICES.md)，公开变更与发布状态分别见 [更新日志](CHANGELOG.md) 和 [GitHub Releases](https://github.com/youkum/Microsoft-Rewards-Script/releases)。
+本文件用于复现验收，不是生产部署证明。项目关系及许可见 [第三方声明](THIRD-PARTY-NOTICES.md)，公开变更与源码状态分别见 [更新日志](CHANGELOG.md) 和 [V4-china 分支](https://github.com/youkum/Microsoft-Rewards-Script/tree/V4-china)。本次 4.3.5 Windows 安装包和校验文件仅保留本地。
 
-当前操作范围与既有证据见 [2026-12-05 更新说明](RELEASE_NOTES_20261205.md)。AI 接手使用当前源码和 [AI 交接指南](AI-HANDOFF.md)，离线 AI 分发包已撤下。
+当前 4.3.5 操作范围与验收记录见 [2026-12-08 更新说明](RELEASE_NOTES_20261208.md)。AI 接手使用当前源码和 [AI 交接指南](AI-HANDOFF.md)，离线 AI 分发包已撤下。
 
 ## 1. 构建与自动化验证
 
@@ -13,6 +13,7 @@ git rev-parse HEAD
 npm ci --include=optional --ignore-scripts
 npm run build
 npm test
+npm run test:log-parser
 npm run test:performance
 npm run test:preview
 npm run test:platform:lock
@@ -20,7 +21,7 @@ npm run lint
 npm run format:check
 ```
 
-`npm test` 包含 API 和 WebUI 单元测试；`4.3.3` 的 Windows 记录为 157 项中 154 通过、3 个无符号链接权限用例跳过、0 失败。Linux 发布必须补跑未跳过用例。目标提交应在 [GitHub Actions](https://github.com/youkum/Microsoft-Rewards-Script/actions/workflows/validate.yml) 检查两个 Dockerfile × amd64/arm64；当前 fork 的 Actions 因使用规模暂停，恢复后必须补跑，不能用本地构建冒充矩阵结果。离线自检不访问 Rewards 或发送真实通知。
+`npm test` 包含 API 和 WebUI 单元测试；4.3.5 在 Windows 安装包构建环境中通过全部 217 项测试，包含符号链接用例；Go 托盘 5 项通过。Linux amd64、Node.js 24.23.0 的隔离构建、回归、性能与预览检查及 Chromium 运行自检通过。Linux 发布必须补跑未跳过用例。目标提交应在 [GitHub Actions](https://github.com/youkum/Microsoft-Rewards-Script/actions/workflows/validate.yml) 检查两个 Dockerfile × amd64/arm64；当前 fork 的 Actions 因使用规模暂停，恢复后必须补跑，不能用本地构建冒充矩阵结果。离线自检不访问 Rewards 或发送真实通知。
 
 | 核验项               | 代码或证据                                                                                                                                                |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -38,6 +39,10 @@ npm run format:check
 
 ## 2. 多账号、积分与独立登录验收
 
+4.3.5 四项上游补丁核对 `routerStateTree.test.js` 的实际活动请求头、`serverchan.test.js` 的配置保留与脱敏告警、`workerExecution.test.js` 的提交状态和间隔、`dailyCheckIn.test.js` 的重复/失败/未知余额。`rewardsData.test.js` 覆盖浏览器和 API 两种路径的空等跳过，以及签到失败后继续执行、保留收益并标记账号失败。三项审查修正分别核对签到预计积分忽略刷新时间且包含第七天、重复响应不覆盖基线、`rewardForecast.test.js` 纳入部分失败账号的核实收益且排除未知余额。
+
+`humanizeDefaults.test.js` 须覆盖新安装或缺省段/开关默认启用，显式 `false`、自定义策略与 `quietHours: []` 保留。默认工作日 12:00～14:30 静默、搜索 85%～100%、阅读 7～10 篇、当天去重关闭；静默时段按进程本地时区，滚动/点击独立控制。既有服务器若明确关闭，记录另行启用后的有效值及环境覆盖。核对日志文件本地毫秒时间、摘要秒级时间及 90 天保留；新示例 DEBUG 开启，缺省回退关闭，日志解析标记及统计不得改变。
+
 隔离环境选择账号 1、3，确认没有启动其他账号；模拟账号 1 成功、3 失败后，补跑只选择 3。验证空数组、未知槽位、重复值及互斥筛选，API 重启后从已结算记录恢复补跑来源，登录记录不改变来源。未开始账号不计运行次数、不覆盖旧余额；worker 先于后续 worker 启动退出时，整轮仍能结算并保留成功结果。通知只列本次所选账号，并正确报告异常；自动补发不在本次范围内。
 
 在隔离测试环境，或已有授权的账号维护范围内验证：
@@ -51,10 +56,10 @@ npm run format:check
 
 用合成数据保存通知和积分配置，重启 API 并重建根配置链接，确认真实挂载文件及设置保留；设置小的 `API_RUN_HISTORY`，确认账号累计不随记录截断、JSONL 轮转或重复重启清零/双计。实际容器复验前先导出旧容器配置并停止活动任务、备份持久目录。只比较已结算记录，不宣称突然断电可恢复进行中的任务。
 
-Windows 安装版验收应检查：安装器归档完整；解包后的托盘 API 返回 `version: "4.3.3"`；`application: "windows-scheduler"`；内置 Chromium 可无头渲染；普通停止不附加 `/F`，强制停止或超时才附加；覆盖安装后 `%LOCALAPPDATA%\MicrosoftRewardsAssistant` 中的配置、会话和积分历史仍存在。自动化会话若不能写 `HKCU`，需在普通桌面会话补做快捷方式、开机启动与卸载测试。
+Windows 安装版验收应检查：`MicrosoftRewardsAssistant-Setup-v4.3.5.exe` 归档完整并记录 SHA-256；解包后的托盘 API 返回 `version: "4.3.5"`；`application: "windows-scheduler"`；内置 Chromium 可无头渲染；普通停止不附加 `/F`，强制停止或超时才附加；沿用 4.3.4 迁移标记，首次迁移搜索/阅读间隔为 15～35 / 30～75 秒，账号/代理/会话/通知/积分历史保留，重复启动不覆盖用户后续间隔编辑。自动化会话若不能写 `HKCU`，需在普通桌面会话补做快捷方式、开机启动与卸载测试。
 代理验收应覆盖裸 IP、HTTP、HTTPS、URL 内端口及独立端口覆盖、IPv6 和凭据脱敏。模拟 TLS 入口直接断开与目标 TLS EOF，多次调用真实代理测试 API 后确认控制器继续可用；用有效回显和“回显失败但 Bing 成功”分别确认出口 IP 与 `IP_ECHO_UNAVAILABLE` 提示。真实代理白名单应放行部署服务器出口，使用供应商实际入口协议。
 
-源码契约测试、模拟 HTTP/UI 与真实上游证据分别记录；当前变更及验证范围见 [更新日志](CHANGELOG.md) 与 [2026-12-05 更新说明](RELEASE_NOTES_20261205.md)，历史积分与登录修复见 [11 月 19 日说明](RELEASE_NOTES_20261119.md)。
+源码契约测试、模拟 HTTP/UI 与真实上游证据分别记录；当前变更及验证范围见 [更新日志](CHANGELOG.md) 与 [2026-12-08 更新说明](RELEASE_NOTES_20261208.md)，历史积分与登录修复见 [11 月 19 日说明](RELEASE_NOTES_20261119.md)。
 
 ## 3. 已运行实例的只读核验
 

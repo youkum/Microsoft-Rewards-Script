@@ -1,12 +1,26 @@
 # AI-HANDOFF · 当前实现交接与审查指南
 
-本文面向接手或审查本仓库的工程师与 AI 编程代理，无需原始对话上下文。包括 2026-11-19 积分接口/独立登录、2026-11-21 设置/累计统计持久化以及 2026-11-25 代理测试和完整地址显示修复；最新 Windows 安装版、持久化修复及升级说明见 [2026-12-05 更新说明](RELEASE_NOTES_20261205.md)；多选与补跑见 [2026-12-03 更新说明](RELEASE_NOTES_20261203.md)，历史见 [更新日志](CHANGELOG.md)。仓库为 [youkum/Microsoft-Rewards-Script](https://github.com/youkum/Microsoft-Rewards-Script) 的 `V4-china` 分支，许可为 GPL-3.0-or-later，派生关系见 [第三方声明](THIRD-PARTY-NOTICES.md)。
+本文面向接手或审查本仓库的工程师与 AI 编程代理，无需原始对话上下文。当前源码为 `4.3.5`，发布内容与验收见 [2026-12-08 更新说明](RELEASE_NOTES_20261208.md)；4.3.4 时序迁移见 [12 月 7 日说明](RELEASE_NOTES_20261207.md)，安装架构与持久化历史见 [12 月 5 日说明](RELEASE_NOTES_20261205.md)，多选与补跑见 [12 月 3 日说明](RELEASE_NOTES_20261203.md)。历史见 [更新日志](CHANGELOG.md)。仓库为 [youkum/Microsoft-Rewards-Script](https://github.com/youkum/Microsoft-Rewards-Script) 的 `V4-china` 分支，许可为 GPL-3.0-or-later，派生关系见 [第三方声明](THIRD-PARTY-NOTICES.md)。
 
 接手时使用当前源码及本指南。离线 AI 分发包已撤下，相关依赖与运行时按 [开发指南](DEVELOPMENT.md) 安装。
 
 ## 1. 当前范围与入口
 
 内嵌 WebUI 提供账号管理、代理测试、任务控制、交互日志、积分历史、通知预测、调度与会话诊断。常规任务负责执行积分活动；独立登录负责单账号认证和按平台保存会话。两种运行共用进程管理器，统计与通知分开处理。
+
+### 2026-12-08：4.3.5 上游同步与拟人化默认开启
+
+国区 `UrlReward` 使用 `ReactFunc.pageRouterStateTree('dashboard')` 的 `__PAGE__ / 0 / 16` 树，保留其他请求的树及余额核实。Server 酱配置进入 `WebhookSchema`，发送使用 `sctapi.ftqq.com`；失败日志只输出固定说明和数字 HTTP 状态码。来源与行为见 [更新日志](CHANGELOG.md)。
+
+`BaseActivity.executed` 由实际活动提交置位，`Activities` 的阶段包装返回布尔值，任务编排据此决定是否等待；无待办、缺令牌或子活动关闭时不额外等待，已提交但失败仍保留间隔。签到失败在本账号保留 `error`，继续阅读和搜索，最终按有效起止余额结算，输出 `ACCOUNT-END` 后用 `ACCOUNT-ERROR` 保留失败和补跑资格。`AccountStats.balanceVerified` 区分有已核实收益的部分失败与未知余额的失败；PushPlus 预测纳入前者，旧记录继续以 `success` 作兼容判断。重复签到响应保留当前收益基线，不用旧余额回写；不要把签到响应的 `activity.p` 直接加到余额中。
+
+三项审查修正：签到预计积分忽略 `last_updated` 并覆盖第七天；重复签到不以旧余额覆盖收益基线；部分失败账号的核实收益参与兑换预测，未知余额不覆盖历史。
+
+`humanize.enabled` 对新安装、缺省段或缺省开关默认开启；显式 `false` 与自定义策略保留。默认工作日 12:00～14:30 静默（进程本地时区）、搜索目标 85%～100%、阅读 7～10 篇、`skipWhenCompletedToday=false`。`searchSettings.scrollRandomResults` 和 `clickRandomResults` 独立默认开启。服务器若原来明确关闭，须另行显式开启并核对环境覆盖，不能声称升级已自动启用。
+
+日志文件追加本地 `YYYY-MM-DD HH:mm:ss.SSS`，推送摘要使用本地秒级时间；按日期保留 90 天，首次写日志时清理。新安装示例 `debugLogs=true`，缺省回退 `false`；日志先受 DEBUG 开关约束，再写文件和应用各输出过滤，保留统计解析标记。
+
+回归位于 `dailyCheckIn.test.js`、`routerStateTree.test.js`、`serverchan.test.js`、`workerExecution.test.js`、`rewardsData.test.js`、`rewardForecast.test.js`、`humanizeDefaults.test.js` 和 `logParser.test.js`。使用模拟 HTTP、合成配置和既有日志解析器。最终安装包构建环境中 217 项全部通过（包含符号链接用例），Go 托盘 5 项通过；Linux amd64 隔离构建及回归通过。本地 EXE 为 `MicrosoftRewardsAssistant-Setup-v4.3.5.exe`，安装包和校验文件不上传 GitHub。服务器已部署 4.3.5，humanize 显式开启，6 个账号、12 条会话记录及通知/历史保留，原调度恢复。GitHub 源码提交以 V4-china 分支记录为准；真实积分入账和通知送达仍需实际任务验收，ARM64 和标准双 Dockerfile 矩阵尚未补验。
 
 | 模块           | 关键文件与职责                                                                                                      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -21,6 +35,10 @@
 | 代理测试/显示  | `scripts/api/proxyTester.js`、`scripts/api/web/accounts.js`：CONNECT/TLS 取消、回显备用、完整地址与结果提示         |
 | 部署           | `compose.yaml`、`compose.override.yaml`、两个 Dockerfile、`scripts/docker/entrypoint.sh`：API/cron 与持久目录       |
 | Windows 安装版 | windows/tray/、windows/installer/、scripts/api/windowsScheduler.js：托盘、本地调度、自包含 staging 与 Inno Setup    |
+
+### Windows 4.3.4 任务间隔对齐
+
+4.3.5 沿用 4.3.4 引入的时序迁移，新配置搜索间隔 15～35 秒、阅读间隔 30～75 秒。托盘启动时调用 `scripts/main/windowsTiming.cjs`，一次性将旧 Windows 配置的间隔、账号间隔 1～3 分钟及顺序执行设置对齐；原子保存后写入 `config/windows-timing-20261207.json`。不得重置任务开关、账号、代理、通知、会话或历史，不得在以后启动覆盖用户新调整。高级环境变量仍优先。迁移历史见 [2026-12-07 更新说明](RELEASE_NOTES_20261207.md)，当前验收见 [12 月 8 日说明](RELEASE_NOTES_20261208.md)。
 
 ### Windows 安装版与 4.3.3 持久化修复
 
