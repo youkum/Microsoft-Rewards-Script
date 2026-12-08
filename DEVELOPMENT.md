@@ -127,4 +127,4 @@ docker run --rm --init --network none --shm-size=256m --entrypoint node \
 
 配置的原子写入共用 `scripts/atomicFile.cjs`，先解析真实路径再替换，禁止直接 rename 覆盖 Docker 符号链接。`runHistory.js` 将最近记录和独立账号累计统计写入一个快照；任务水位及同时间运行标识防止旧 JSONL 导入、备份恢复重复计数。积分报表仍单独按时间查询和轮转。修改这些逻辑时运行 `persistence.test.js` 与 HTTP 连续重启测试，验证小记录上限、历史轮转、登录隔离、备份损坏及设置保留；不要用生产账号或通知作为测试数据。
 
-发布工作流只在 `V4-china` 上发布，目标是等待完整验证后才构建并推送双架构中国版镜像。当前 fork 的 Actions 因使用规模被暂停，云端工作流无法执行；推送源码不等于 CI 已通过。重新启用后必须对目标提交补跑 `amd64`/`arm64` × `Dockerfile`/`Dockerfile.cn` 四个原生容器任务，并核对镜像 digest 与 OCI revision。`4.3.3` 起版本恢复为有效 `major.minor.patch`；修复或发布中断后的重发应提升版本，不能把当前源码关联到已有旧镜像。
+发布工作流只在 `V4-china` 上发布，目标是等待完整验证后才构建并推送双架构中国版镜像。截至本次发布核对，目标提交尚未取得云端矩阵验证记录；推送源码不等于 CI 已通过。须对目标提交补跑 `amd64`/`arm64` × `Dockerfile`/`Dockerfile.cn` 四个原生容器任务，并核对镜像 digest 与 OCI revision。`4.3.3` 起版本恢复为有效 `major.minor.patch`；修复或发布中断后的重发应提升版本，不能把当前源码关联到已有旧镜像。

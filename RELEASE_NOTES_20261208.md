@@ -84,6 +84,6 @@ Get-FileHash -Algorithm SHA256 windows\dist-installer\MicrosoftRewardsAssistant-
 | 服务器部署        | 服务器 API 为 4.3.5、healthy/idle，humanize 显式启用，原计划恢复；6 个账号、12 条会话记录及通知/历史保留                           |
 | 真实积分与通知    | 真实积分及通知送达需后续任务验收；本次验收使用合成任务和公开运行自检                                                               |
 
-服务器发布复用已安装运行层；先确认锁定依赖图一致，再在隔离 Linux 环境编译和测试后组装候选镜像。首次切换因 SQLite 的 WAL/SHM 缓存哈希变化自动回滚，经核对 12 条会话数据和完整性一致，改用逻辑数据核验后完成部署。保留了部署备份和回滚镜像。当前验证覆盖 amd64，ARM64 与标准双 Dockerfile 矩阵仍需 Actions 恢复后补验。
+服务器发布复用已安装运行层；先确认锁定依赖图一致，再在隔离 Linux 环境编译和测试后组装候选镜像。首次切换因 SQLite 的 WAL/SHM 缓存哈希变化自动回滚，经核对 12 条会话数据和完整性一致，改用逻辑数据核验后完成部署。保留了部署备份和回滚镜像。当前验证覆盖 amd64，ARM64 与标准双 Dockerfile 矩阵仍需在目标提交的 Actions 中补验；截至本次发布核对，尚未取得该提交的云端运行记录。
 
 历史记录保留于 [更新日志](CHANGELOG.md)；完整验收口径见 [验收指南](CODEX_INSPECTION_GUIDE.md)。

@@ -21,7 +21,7 @@ npm run lint
 npm run format:check
 ```
 
-`npm test` 包含 API 和 WebUI 单元测试；4.3.5 在 Windows 安装包构建环境中通过全部 217 项测试，包含符号链接用例；Go 托盘 5 项通过。Linux amd64、Node.js 24.23.0 的隔离构建、回归、性能与预览检查及 Chromium 运行自检通过。Linux 发布必须补跑未跳过用例。目标提交应在 [GitHub Actions](https://github.com/youkum/Microsoft-Rewards-Script/actions/workflows/validate.yml) 检查两个 Dockerfile × amd64/arm64；当前 fork 的 Actions 因使用规模暂停，恢复后必须补跑，不能用本地构建冒充矩阵结果。离线自检不访问 Rewards 或发送真实通知。
+`npm test` 包含 API 和 WebUI 单元测试；4.3.5 在 Windows 安装包构建环境中通过全部 217 项测试，包含符号链接用例；Go 托盘 5 项通过。Linux amd64、Node.js 24.23.0 的隔离构建、回归、性能与预览检查及 Chromium 运行自检通过。Linux 发布必须补跑未跳过用例。目标提交应在 [GitHub Actions](https://github.com/youkum/Microsoft-Rewards-Script/actions/workflows/validate.yml) 检查两个 Dockerfile × amd64/arm64；截至本次发布核对，目标提交尚未取得云端矩阵结果，须补跑，不能用本地构建冒充矩阵结果。离线自检不访问 Rewards 或发送真实通知。
 
 | 核验项               | 代码或证据                                                                                                                                                |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |

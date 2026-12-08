@@ -19,7 +19,7 @@
 </div>
 
 > [!IMPORTANT]
-> **`V4-china` 是默认维护分支。** 当前源码为 `4.3.5`，本轮包含国区活动请求、Server 酱、任务空等及签到修复，新安装或缺省配置默认开启拟人化，保留显式关闭及自定义策略。继续保留 Windows 4.3.4 一次性时序迁移、账号、会话、通知与历史数据。安装包目标为 `MicrosoftRewardsAssistant-Setup-v4.3.5.exe`；推送、打包和服务器部署状态以 [2026-12-08 更新说明](RELEASE_NOTES_20261208.md) 的实际验收记录为准。GitHub Actions 在 fork 上因使用规模暂停，云端 CI 恢复前分别记录本地、Linux 容器和 Windows 托盘证据。升级或迁移见 [升级与回滚指南](UPGRADE_GUIDE.md)。
+> **`V4-china` 是默认维护分支。** 当前源码为 `4.3.5`，本轮包含国区活动请求、Server 酱、任务空等及签到修复，新安装或缺省配置默认开启拟人化，保留显式关闭及自定义策略。继续保留 Windows 4.3.4 一次性时序迁移、账号、会话、通知与历史数据。安装包目标为 `MicrosoftRewardsAssistant-Setup-v4.3.5.exe`；推送、打包和服务器部署状态以 [2026-12-08 更新说明](RELEASE_NOTES_20261208.md) 的实际验收记录为准。截至本次发布核对，目标提交尚未取得 GitHub Actions 云端矩阵结果；本地、Linux 容器和 Windows 托盘证据分别记录。升级或迁移见 [升级与回滚指南](UPGRADE_GUIDE.md)。
 
 > [!NOTE]
 > 🤖 **项目维护与开发声明**：**此项目由 AI 在人类的帮助下全面接手二次开发，人工提供了开发建议和提示词优化。**
@@ -237,7 +237,7 @@
     npm start
     ```
 
-开发验证可运行 `npm test`、`npm run build`、`npm run lint` 和 `npm run format:check`。`V4-china` 的 Pull Request 工作流配置了对应检查；当前 fork 的 Actions 暂停，最终提交仍需记录实际本地验证和云端恢复后的检查状态。
+开发验证可运行 `npm test`、`npm run build`、`npm run lint` 和 `npm run format:check`。`V4-china` 的 Pull Request 工作流配置了对应检查；最终提交仍需记录实际本地验证及对应云端运行结果，推送成功不代表 CI 通过。
 
 双架构目标为 **Linux x86-64（amd64）与 ARM64**；32 位 x86/ARMv7 不在范围内。CI 分别构建两个 Dockerfile 并执行原生客户端/浏览器自检。本地尚未验证 ARM64 容器运行，需以原生 CI 通过为准。详见 [开发、验证与升级说明](DEVELOPMENT.md)。
 
